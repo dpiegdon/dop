@@ -1,0 +1,13 @@
+{
+  "body": "User request: semver starting at 0.1.0; help screen shows the version at the top; LICENSE GPLv3 if possible.",
+  "created_at": "2026-12-21T23:06:35+00:00",
+  "id": "T-27",
+  "labels": [
+    "ops",
+    "docs",
+    "agent"
+  ],
+  "priority": 2,
+  "title": "Versioning (semver, 0.1.0) and GPLv3 licence",
+  "updated_at": "2026-12-21T23:06:35+00:00"
+}
