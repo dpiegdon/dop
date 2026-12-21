@@ -1,0 +1,15 @@
+{
+  "body": "Second sampler implementation on /containers/ID/stats for when the cgroup tree is not local (remote daemon, rootless, Docker Desktop). Reduced view: no throttling, pressure or process data.",
+  "created_at": "2026-12-21T21:51:13+00:00",
+  "deps": [
+    "T-3"
+  ],
+  "id": "T-10",
+  "labels": [
+    "feature",
+    "agent"
+  ],
+  "priority": 4,
+  "title": "Stats-API fallback sampler for remote and rootless daemons",
+  "updated_at": "2026-12-21T21:51:13+00:00"
+}
