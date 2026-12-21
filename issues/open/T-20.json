@@ -1,0 +1,13 @@
+{
+  "body": "User feedback 2026-12-21: a row is always selected, starting with row 1. The cursor should be hideable: start hidden, moving up past the first row hides it, esc on a top-level list hides it.",
+  "created_at": "2026-12-21T22:28:29+00:00",
+  "id": "T-20",
+  "labels": [
+    "ux",
+    "agent",
+    "ready"
+  ],
+  "priority": 2,
+  "title": "Allow no row to be selected",
+  "updated_at": "2026-12-21T22:28:29+00:00"
+}
