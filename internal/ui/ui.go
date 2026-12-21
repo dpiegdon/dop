@@ -23,6 +23,8 @@ type SnapshotMsg table.Snapshot
 
 // Deps are the model's connections to the outside. Any of them may be nil.
 type Deps struct {
+	// Version is shown on the help screen.
+	Version string
 	// SetFocus names the container whose processes snapshots should
 	// carry, or "" for none.
 	SetFocus func(containerID string)

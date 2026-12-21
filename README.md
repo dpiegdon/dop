@@ -57,6 +57,7 @@ default `~/.docker`, holds `ca.pem`, `cert.pem` and `key.pem`.
 | `-n N` | batch: stop after N updates (default: run until interrupted) |
 | `-json` | batch: one JSON document per line; containers as a flat list, unknown values omitted |
 | `-c NAME` | batch: processes of one container, by name or ID prefix |
+| `-version` | print the version |
 | `-cgroup-root DIR`, `-proc-root DIR` | where cgroup v2 and proc are mounted (default `/sys/fs/cgroup`, `/proc`) |
 
 ## Keys
@@ -191,7 +192,16 @@ Tasks are tracked with [gittoc](https://github.com/dpiegdon/gittoc): `git toc li
     make fmt        # gofmt and goimports
     make build      # static ./dop
 
+Versions follow [semver](https://semver.org); a release is the tag `vX.Y.Z`
+and the `version` variable in `cmd/dop/main.go`. `make build` stamps the
+binary from `git describe`. `dop -version` and the `?` screen show it.
+
 `cmd/dopfake` serves a fake Docker daemon with a fake cgroup and proc tree,
 for development without Docker:
 
     go run ./cmd/dopfake DIR      # prints the dop command line to use
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). The vendored gittoc skill in
+`.agents/skills/gittoc` has its own license.

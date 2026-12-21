@@ -12,6 +12,9 @@ import (
 
 func TestHelpScreen(t *testing.T) {
 	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 100, Height: 12}, snapshot(60, 30), key("?"))
+	if v := send(New(table.Options{}, Deps{Version: "1.2.3"}), tea.WindowSizeMsg{Width: 100, Height: 12}, key("?")).View(); !strings.HasPrefix(stripANSI(v), "dop 1.2.3  keys") {
+		t.Errorf("help should start with the version:\n%s", v)
+	}
 	view := m.View()
 	for _, want := range []string{"dop  keys", "Everywhere", "containers, networks, volumes, images", "next, previous view"} {
 		if !strings.Contains(view, want) {

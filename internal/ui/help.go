@@ -73,8 +73,13 @@ func (s *help) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-func (s *help) capturing() bool      { return false }
-func (s *help) title(*Model) string  { return "dop  keys" }
+func (s *help) capturing() bool { return false }
+func (s *help) title(m *Model) string {
+	if m.deps.Version == "" {
+		return "dop  keys"
+	}
+	return "dop " + m.deps.Version + "  keys"
+}
 func (s *help) header(*Model) string { return "" }
 func (s *help) help(*Model) string   { return "↑↓ scroll  q back" }
 

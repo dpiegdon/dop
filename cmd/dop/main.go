@@ -24,6 +24,10 @@ import (
 	"github.com/dpiegdon/dop/internal/ui"
 )
 
+// version is the release (semver); a build may override it with
+// -ldflags "-X main.version=...".
+var version = "0.1.0"
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "dop:", err)
@@ -48,7 +52,12 @@ func run() error {
 		cgroupRoot = flag.String("cgroup-root", "", "cgroup v2 mount point (default /sys/fs/cgroup)")
 		procRoot   = flag.String("proc-root", "", "proc mount point (default /proc)")
 	)
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("dop", version)
+		return nil
+	}
 	if flag.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flag.Arg(0))
 	}
@@ -94,6 +103,7 @@ func run() error {
 	}
 
 	deps := ui.Deps{
+		Version:         version,
 		SetFocus:        collector.SetFocus,
 		Logs:            client.Logs,
 		SetNetworkFocus: collector.SetNetworkFocus,
