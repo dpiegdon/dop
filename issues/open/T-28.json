@@ -1,0 +1,14 @@
+{
+  "body": "User request: a very slim container column with the number of externally reachable port mappings; highlight the mappings in container and network details.",
+  "created_at": "2026-12-21T23:28:26+00:00",
+  "id": "T-28",
+  "labels": [
+    "feature",
+    "ux",
+    "agent",
+    "ready"
+  ],
+  "priority": 3,
+  "title": "Published ports: count column and highlighted mappings in details",
+  "updated_at": "2026-12-21T23:28:26+00:00"
+}
