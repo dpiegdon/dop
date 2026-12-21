@@ -1,0 +1,13 @@
+{
+  "body": "Go module, directory layout per CLAUDE.md, .gitignore, README with usage and keys.",
+  "created_at": "2026-12-21T21:51:12+00:00",
+  "id": "T-1",
+  "labels": [
+    "chore",
+    "agent",
+    "ready"
+  ],
+  "priority": 1,
+  "title": "Scaffold Go module and project layout",
+  "updated_at": "2026-12-21T21:51:12+00:00"
+}
