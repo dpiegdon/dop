@@ -1,0 +1,18 @@
+{
+  "body": "bubbletea UI: header with host totals, tree of compose project to containers with aggregates, usage bars against limits, sorting, filtering, collapse, flat view, running-only toggle.",
+  "created_at": "2026-12-21T21:51:12+00:00",
+  "deps": [
+    "T-2",
+    "T-3"
+  ],
+  "id": "T-4",
+  "labels": [
+    "feature",
+    "ux",
+    "agent",
+    "ready"
+  ],
+  "priority": 1,
+  "title": "Container table TUI grouped by compose project",
+  "updated_at": "2026-12-21T21:51:12+00:00"
+}
