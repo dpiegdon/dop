@@ -1,0 +1,14 @@
+{
+  "body": "Development happened in a container without Docker; everything was tested against fakes. Run dop on a real host and check: cgroup lookup under both systemd and cgroupfs drivers, event handling, limits, host-network containers, non-root behaviour.",
+  "created_at": "2026-12-21T21:51:13+00:00",
+  "deps": [
+    "T-4"
+  ],
+  "id": "T-13",
+  "labels": [
+    "human"
+  ],
+  "priority": 2,
+  "title": "Verify against a real Docker daemon",
+  "updated_at": "2026-12-21T21:51:13+00:00"
+}
