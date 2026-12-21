@@ -1,3 +1,4 @@
 {"actor": "claude", "at": "2026-12-21T22:06:45+00:00", "kind": "created", "ref": "main@372faa2", "text": "Host-memory and group flags polish in the table"}
 {"actor": "claude", "at": "2026-12-21T22:06:48+00:00", "kind": "updated", "ref": "main@372faa2", "text": "fields updated"}
 {"actor": "claude", "at": "2026-12-21T22:34:35+00:00", "kind": "claimed", "ref": "main@2597e8c", "text": "claude"}
+{"actor": "claude", "at": "2026-12-21T22:34:35+00:00", "kind": "note", "ref": "main@2597e8c", "text": "Decision by the user 2026-12-21: hold the throttle marker for 10s; OOM marker counts for the container lifetime, with a key to reset it. Group rows keep showing the markers of their members."}
