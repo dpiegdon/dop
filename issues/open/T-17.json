@@ -1,0 +1,13 @@
+{
+  "body": "Remote daemons are reached over plain HTTP only. Support DOCKER_TLS_VERIFY / DOCKER_CERT_PATH.",
+  "created_at": "2026-12-21T22:26:00+00:00",
+  "id": "T-17",
+  "labels": [
+    "feature",
+    "security",
+    "agent"
+  ],
+  "priority": 4,
+  "title": "TLS for tcp:// daemons",
+  "updated_at": "2026-12-21T22:26:00+00:00"
+}
