@@ -1,0 +1,16 @@
+{
+  "body": "Per-row sparkline history, highlight of recently changed rows, toggleable pane with start/die/oom/health/restart events from the Docker event stream. Log tailing is a later addition.",
+  "created_at": "2026-12-21T21:51:13+00:00",
+  "deps": [
+    "T-4"
+  ],
+  "id": "T-7",
+  "labels": [
+    "feature",
+    "ux",
+    "agent"
+  ],
+  "priority": 3,
+  "title": "Activity: sparklines and event pane",
+  "updated_at": "2026-12-21T21:51:13+00:00"
+}
