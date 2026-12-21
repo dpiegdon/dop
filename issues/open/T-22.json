@@ -1,0 +1,13 @@
+{
+  "body": "User asked 2026-12-21. l on a project or service row follows the logs of all its containers merged into one stream, each line prefixed with the container name (like docker compose logs -f). Builds on the single-container log screen of T-18; containers starting later should join.",
+  "created_at": "2026-12-21T22:38:57+00:00",
+  "id": "T-22",
+  "labels": [
+    "feature",
+    "agent",
+    "ready"
+  ],
+  "priority": 3,
+  "title": "Tail logs of a whole compose project or service",
+  "updated_at": "2026-12-21T22:38:57+00:00"
+}
