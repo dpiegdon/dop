@@ -1,0 +1,13 @@
+{
+  "body": "User request 2026-12-21: q should quit only from the main screen; on any pushed screen it behaves like esc.",
+  "created_at": "2026-12-21T22:57:03+00:00",
+  "id": "T-23",
+  "labels": [
+    "ux",
+    "agent",
+    "ready"
+  ],
+  "priority": 2,
+  "title": "q quits only from a top-level view, otherwise goes back",
+  "updated_at": "2026-12-21T22:57:03+00:00"
+}
