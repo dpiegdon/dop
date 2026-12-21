@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -20,19 +21,29 @@ type containers struct {
 	// history is the recent CPU usage of each container, oldest first.
 	history map[string][]float64
 	seen    int64 // UnixNano of the snapshot history was last fed from
+	// throttledAt is when each container was last seen throttled; oomSeen
+	// the OOM kill count the user has acknowledged.
+	throttledAt map[string]time.Time
+	oomSeen     map[string]uint64
 }
+
+// throttleHold is how long the throttle marker stays after throttling ends.
+const throttleHold = 10 * time.Second
 
 func newContainers(opts table.Options) *containers {
 	if opts.Collapsed == nil {
 		opts.Collapsed = map[string]bool{}
 	}
-	return &containers{opts: opts, filter: filter{text: opts.Filter}, history: map[string][]float64{}}
+	return &containers{
+		opts: opts, filter: filter{text: opts.Filter}, history: map[string][]float64{},
+		throttledAt: map[string]time.Time{}, oomSeen: map[string]uint64{},
+	}
 }
 
 func (s *containers) refresh(m *Model) {
 	s.record(m)
 	s.opts.Filter = s.filter.text
-	s.rows = table.Build(m.snap, s.opts)
+	s.rows = table.Build(s.marked(m.snap), s.opts)
 	s.cols = table.Fit(table.ContainerCols(), m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
@@ -63,6 +74,60 @@ func (s *containers) record(m *Model) {
 	for id := range s.history {
 		if !live[id] {
 			delete(s.history, id)
+		}
+	}
+}
+
+// marked returns snap with the markers as the table shows them: throttling
+// held for throttleHold, OOM kills counted from the last acknowledgement.
+func (s *containers) marked(snap table.Snapshot) table.Snapshot {
+	entries := make([]table.Entry, len(snap.Entries))
+	live := make(map[string]bool, len(entries))
+	for i, e := range snap.Entries {
+		id := e.C.ID
+		live[id] = true
+		if e.M.Throttled > 0 {
+			s.throttledAt[id] = snap.Time
+		} else if at, ok := s.throttledAt[id]; ok && e.M.OK && snap.Time.Sub(at) < throttleHold {
+			e.M.Throttled = 1
+		}
+		if e.M.OK {
+			// A restarted container counts from zero again.
+			seen := min(s.oomSeen[id], e.M.OOMKills)
+			s.oomSeen[id] = seen
+			e.M.OOMKills -= seen
+		}
+		entries[i] = e
+	}
+	for id := range s.throttledAt {
+		if !live[id] {
+			delete(s.throttledAt, id)
+		}
+	}
+	for id := range s.oomSeen {
+		if !live[id] {
+			delete(s.oomSeen, id)
+		}
+	}
+	snap.Entries = entries
+	return snap
+}
+
+// acknowledge clears the OOM marker of the row at the cursor (for a group,
+// of its members), or of every container when the cursor is hidden.
+func (s *containers) acknowledge(m *Model) {
+	ids := map[string]bool{}
+	if r := s.current(); r != nil {
+		for _, id := range r.Members {
+			ids[id] = true
+		}
+		if r.Kind == table.RowContainer {
+			ids[r.Container.ID] = true
+		}
+	}
+	for _, e := range m.snap.Entries {
+		if e.M.OK && (s.list.index() < 0 || ids[e.C.ID]) {
+			s.oomSeen[e.C.ID] = e.M.OOMKills
 		}
 	}
 }
@@ -118,6 +183,8 @@ func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 			s.opts.Flat = !s.opts.Flat
 		case "o":
 			s.opts.RunningOnly = !s.opts.RunningOnly
+		case "c":
+			s.acknowledge(m)
 		default:
 			used = false
 		}
@@ -175,7 +242,7 @@ func (s *containers) title(m *Model) string {
 func (s *containers) header(*Model) string { return table.HeaderLine(s.cols) }
 
 func (s *containers) help(*Model) string {
-	return s.filter.help("↑↓ move  enter processes  i inspect  space fold  < > sort  r reverse  / filter  t tree  o running  e events  tab views  q quit")
+	return s.filter.help("↑↓ move  enter processes  i inspect  space fold  < > sort  r reverse  / filter  t tree  o running  c clear !  e events  tab views  q quit")
 }
 
 func (s *containers) lines(m *Model, height int) []string {

@@ -83,6 +83,7 @@ does `esc` in a top-level view.
 | containers, processes | `r` | reverse the sort order |
 | containers | `t` | project tree or flat list |
 | containers | `o` | running containers only |
+| containers | `c` | clear the `!` marker of the row at the cursor; of all rows when the cursor is hidden |
 | processes | `t` | process tree or flat list |
 | networks, volumes, images | `enter`, `→`, `l` | details of the row |
 | details | `enter`, `→`, `l` | follow the link at the cursor (lines marked `→`) |
@@ -97,7 +98,8 @@ volumes on name, driver and project; images on their tags.
 
 Rows are compose projects, their services with more than one container
 (`web ×2`), and containers. Containers without a project are under
-`(standalone)`, last. Group rows sum their visible containers. Columns that
+`(standalone)`, last. Group rows sum their visible containers and carry
+their `T` and `!` markers. Columns that
 do not fit the terminal are dropped, least important first.
 
 | Column | Content |
@@ -105,10 +107,10 @@ do not fit the terminal are dropped, least important first.
 | STATE | `up` with uptime, `exited (code)`, or the Docker state; `↻N` restart count; `●` an event in the last 5 s. Groups: running/total |
 | HEALTH | health check result; empty without a health check. Groups: the worst of their containers |
 | CPU% | 100 = one core |
-| CPU/LIMIT | usage against the CPU limit in cores; `T`: throttled since the last update |
+| CPU/LIMIT | usage against the CPU limit in cores; `T`: throttled in the last 10 s |
 | HISTORY | CPU% of the last 8 updates, scaled to their peak |
 | MEM | memory without inactive page cache, as `docker stats` |
-| MEM/LIMIT | usage against the memory limit; `!`: the container has had OOM kills |
+| MEM/LIMIT | usage against the memory limit; `!`: OOM kills since the container started, or since `c` |
 | NET rx/tx | bytes/s over all interfaces but `lo`; `host` in host network mode |
 | DISK r/w | bytes/s read and written |
 | PIDS | tasks, with the limit if one is set |

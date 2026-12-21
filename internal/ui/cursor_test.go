@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -243,5 +244,66 @@ func TestHeaderMarksSortColumnAndTitleMarksView(t *testing.T) {
 	m = send(m, key("1"))
 	if header := strings.Split(m.View(), "\n")[1]; !strings.Contains(header, "MEM↑") || strings.Contains(header, "CPU%↓") {
 		t.Errorf("header after changing sort: %q", header)
+	}
+}
+
+func TestThrottleHoldAndOOMReset(t *testing.T) {
+	mark := func(m Model, name string) (throttled, oom bool) {
+		for i := range cs(m).rows {
+			if r := &cs(m).rows[i]; r.Name == name {
+				return r.Metrics.Throttled > 0, r.Metrics.OOMKills > 0
+			}
+		}
+		t.Fatalf("no row %q in %s", name, rowNames(m))
+		return
+	}
+	// at returns a snapshot dt after the first, with shop-a throttled or
+	// not and with the given OOM kill counts for shop-a and shop-b.
+	at := func(dt time.Duration, throttled uint64, oomA, oomB uint64) SnapshotMsg {
+		s := snapshot(60, 30)
+		s.Time = s.Time.Add(dt)
+		s.Entries[0].M.Throttled, s.Entries[0].M.OOMKills = throttled, oomA
+		s.Entries[1].M.OOMKills = oomB
+		return s
+	}
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, at(0, 3, 2, 1))
+	if th, oom := mark(m, "a"); !th || !oom {
+		t.Fatalf("a: throttled %v oom %v, want both", th, oom)
+	}
+	if th, _ := mark(m, "shop"); !th {
+		t.Error("the project row should carry its member's marker")
+	}
+
+	m = send(m, at(9*time.Second, 0, 2, 1))
+	if th, _ := mark(m, "a"); !th {
+		t.Error("the throttle marker should be held for 10s")
+	}
+	m = send(m, at(11*time.Second, 0, 2, 1))
+	if th, oom := mark(m, "a"); th || !oom {
+		t.Errorf("after 11s: throttled %v oom %v, want only oom", th, oom)
+	}
+
+	// c at a container row clears only that container.
+	m = send(m, key("down"), key("down"), key("c"))
+	if _, oom := mark(m, "a"); oom {
+		t.Error("c should clear the marker of the row at the cursor")
+	}
+	if _, oom := mark(m, "b"); !oom {
+		t.Error("c at one row must not clear another")
+	}
+	// A further kill shows again; a restart (count back to zero) does not.
+	m = send(m, at(12*time.Second, 0, 3, 1))
+	if _, oom := mark(m, "a"); !oom {
+		t.Error("a new OOM kill should show again")
+	}
+	m = send(m, key("c"), at(13*time.Second, 0, 0, 1), at(14*time.Second, 0, 1, 1))
+	if _, oom := mark(m, "a"); !oom {
+		t.Error("a kill after a restart should show")
+	}
+
+	// With the cursor hidden, c clears everything.
+	m = send(m, key("esc"), key("c"))
+	if _, oom := mark(m, "shop"); oom {
+		t.Error("c without a cursor should clear all markers")
 	}
 }
