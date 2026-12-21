@@ -25,7 +25,7 @@ func (s *sim) seedLogs(c *container, now time.Time) {
 		s.log(c, last.Add(-time.Duration(i)*logInterval(c)))
 	}
 	if c.State != "running" {
-		s.appendLog(c, traceback)
+		s.appendLog(c, last, traceback)
 	}
 	c.nextLog = now
 }
@@ -39,11 +39,11 @@ func (s *sim) stepLogs(c *container, now time.Time) {
 	c.nextLog = now.Add(time.Duration((0.5 + s.rng.Float64()) * float64(logInterval(c))))
 }
 
-func (s *sim) log(c *container, now time.Time) { s.appendLog(c, s.logEntry(c, now)) }
+func (s *sim) log(c *container, now time.Time) { s.appendLog(c, now, s.logEntry(c, now)) }
 
-func (s *sim) appendLog(c *container, e logEntry) {
+func (s *sim) appendLog(c *container, now time.Time, e logEntry) {
 	for _, line := range strings.Split(e.text, "\n") {
-		s.d.AppendLog(c.ID, e.stderr, line)
+		s.d.AppendLogAt(now, c.ID, e.stderr, line)
 	}
 }
 

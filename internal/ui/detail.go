@@ -120,9 +120,9 @@ func (s *detail) title(*Model) string {
 func (s *detail) header(*Model) string { return "" }
 
 func (s *detail) help(*Model) string {
-	h := "↑↓ move  enter follow link  I raw json  esc back  q quit"
+	h := "? help  ↑↓ move  enter follow  I json  esc back  q quit"
 	if s.kind == docker.KindContainer {
-		h += "  e show env"
+		h += "  e env"
 	}
 	return h
 }
@@ -409,17 +409,18 @@ func (b *detailBuilder) network(n *docker.Network) {
 			if ep.NetworkID != n.ID {
 				continue
 			}
-			text := endpointText(ep)
+			// Rates come first: the rest can be long and is cut at the edge.
+			var text string
+			if r, ok := b.snap.EndpointRates[c.ID]; ok && b.snap.EndpointRatesFor == n.ID {
+				text = fmt.Sprintf("rx %s/s tx %s/s  ", table.Bytes(r.Rx), table.Bytes(r.Tx))
+			}
+			text += endpointText(ep)
 			for _, p := range c.Ports {
 				if p.HostPort != 0 {
 					text += "  " + portText(p)
 				}
 			}
-			var traffic []table.Span
-			if r, ok := b.snap.EndpointRates[c.ID]; ok && b.snap.EndpointRatesFor == n.ID {
-				traffic = []table.Span{plain(fmt.Sprintf("  rx %s/s tx %s/s", table.Bytes(r.Rx), table.Bytes(r.Tx)))}
-			}
-			b.link(docker.KindContainer, c.ID, c.Name, strings.TrimSpace(text), traffic...)
+			b.link(docker.KindContainer, c.ID, c.Name, strings.TrimSpace(text))
 		}
 	}
 	b.end()

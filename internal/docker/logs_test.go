@@ -42,7 +42,7 @@ func readLog(t *testing.T, tty bool, body string) ([]string, error) {
 		t.Fatal(err)
 	}
 	var got []string
-	err = c.Logs(context.Background(), "x", 10, tty, func(l docker.LogLine) { got = append(got, logText(l)) })
+	err = c.Logs(context.Background(), "x", docker.LogOptions{Tail: 10, TTY: tty}, func(l docker.LogLine) { got = append(got, logText(l)) })
 	return got, err
 }
 
@@ -100,7 +100,7 @@ type logRecorder struct {
 func followLogs(ctx context.Context, c *docker.Client, id string, tail int, tty bool) *logRecorder {
 	r := &logRecorder{done: make(chan error, 1)}
 	go func() {
-		r.done <- c.Logs(ctx, id, tail, tty, func(l docker.LogLine) {
+		r.done <- c.Logs(ctx, id, docker.LogOptions{Tail: tail, TTY: tty}, func(l docker.LogLine) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.lines = append(r.lines, logText(l))
@@ -182,12 +182,56 @@ func TestLogsEndOnRemoval(t *testing.T) {
 func TestLogsErrors(t *testing.T) {
 	_, c := startFake(t)
 	emit := func(docker.LogLine) { t.Error("unexpected line") }
-	if err := c.Logs(context.Background(), "nope", 5, false, emit); err == nil || !strings.Contains(err.Error(), "No such container") {
+	if err := c.Logs(context.Background(), "nope", docker.LogOptions{Tail: 5}, emit); err == nil || !strings.Contains(err.Error(), "No such container") {
 		t.Errorf("unknown container: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := c.Logs(ctx, "nope", 5, false, emit); err != nil {
+	if err := c.Logs(ctx, "nope", docker.LogOptions{Tail: 5}, emit); err != nil {
 		t.Errorf("cancelled before the start: %v", err)
+	}
+}
+
+func TestLogTimestamps(t *testing.T) {
+	at := time.Date(2026, 1, 10, 12, 0, 0, 123456789, time.UTC)
+	for _, tty := range []bool{false, true} {
+		d, c := startFake(t)
+		d.Set(fakedocker.Container{ID: "web", State: "exited", TTY: tty}, "")
+		d.AppendLogAt(at, "web", false, "two words")
+		d.AppendLogAt(at.Add(time.Second), "web", false, "")
+		read := func(stamps bool) (got []docker.LogLine) {
+			opts := docker.LogOptions{Tail: 5, TTY: tty, Timestamps: stamps}
+			if err := c.Logs(context.Background(), "web", opts, func(l docker.LogLine) { got = append(got, l) }); err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		got := read(true)
+		if len(got) != 2 || got[0].Text != "two words" || !got[0].Time.Equal(at) || got[1].Text != "" || !got[1].Time.Equal(at.Add(time.Second)) {
+			t.Errorf("tty %v: with timestamps: %+v", tty, got)
+		}
+		got = read(false)
+		if len(got) != 2 || got[0] != (docker.LogLine{Text: "two words"}) {
+			t.Errorf("tty %v: without timestamps: %+v", tty, got)
+		}
+	}
+}
+
+func TestLogTimestampsUnparsable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "yesterday a\n\n2026-01-10T12:00:00Z b\n")
+	}))
+	defer srv.Close()
+	c, err := docker.NewClient("tcp://" + srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []docker.LogLine
+	err = c.Logs(context.Background(), "x", docker.LogOptions{TTY: true, Timestamps: true}, func(l docker.LogLine) { got = append(got, l) })
+	if err != nil || len(got) != 3 {
+		t.Fatalf("lines %+v, error %v", got, err)
+	}
+	if got[0] != (docker.LogLine{Text: "yesterday a"}) || got[1] != (docker.LogLine{}) || got[2].Text != "b" || got[2].Time.IsZero() {
+		t.Errorf("lines %+v", got)
 	}
 }

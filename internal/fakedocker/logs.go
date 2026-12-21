@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // maxLogLines is how many lines are kept per container.
@@ -24,6 +25,7 @@ type containerLog struct {
 }
 
 type logLine struct {
+	at     time.Time
 	stderr bool
 	text   string
 }
@@ -49,10 +51,15 @@ func (l *containerLog) wake() {
 
 // AppendLog adds a line, given without its newline, to a container's log.
 func (d *Daemon) AppendLog(id string, stderr bool, line string) {
+	d.AppendLogAt(time.Now(), id, stderr, line)
+}
+
+// AppendLogAt is AppendLog for a line logged at the given time.
+func (d *Daemon) AppendLogAt(at time.Time, id string, stderr bool, line string) {
 	d.logs.mu.Lock()
 	defer d.logs.mu.Unlock()
 	l := d.logs.container(id)
-	l.lines = append(l.lines, logLine{stderr, line})
+	l.lines = append(l.lines, logLine{at, stderr, line})
 	if n := len(l.lines) - maxLogLines; n > 0 {
 		l.lines = l.lines[n:]
 		l.dropped += n
@@ -74,6 +81,7 @@ func running(c Container) bool { return c.State == "running" || c.State == "paus
 func (d *Daemon) serveLogs(w http.ResponseWriter, r *http.Request) {
 	id, query := r.PathValue("id"), r.URL.Query()
 	stdout, stderr := isTrue(query.Get("stdout")), isTrue(query.Get("stderr"))
+	timestamps := isTrue(query.Get("timestamps"))
 	if !stdout && !stderr {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Bad parameters: you must choose at least one stream"})
 		return
@@ -114,13 +122,17 @@ func (d *Daemon) serveLogs(w http.ResponseWriter, r *http.Request) {
 		d.logs.mu.Unlock()
 
 		for _, line := range lines {
+			text := line.text
+			if timestamps {
+				text = line.at.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") + " " + text
+			}
 			switch {
 			case c.TTY:
-				w.Write([]byte(line.text + "\r\n"))
+				w.Write([]byte(text + "\r\n"))
 			case line.stderr && stderr:
-				w.Write(frame(2, line.text+"\n"))
+				w.Write(frame(2, text+"\n"))
 			case !line.stderr && stdout:
-				w.Write(frame(1, line.text+"\n"))
+				w.Write(frame(1, text+"\n"))
 			}
 		}
 		w.(http.Flusher).Flush()

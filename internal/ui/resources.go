@@ -134,7 +134,7 @@ func (s *resources) help(*Model) string {
 	if s.grouped {
 		fold = "space fold  "
 	}
-	return s.filter.help("↑↓ move  enter inspect  " + fold + "/ filter  e events  tab views  q quit")
+	return s.filter.help("? help  ↑↓ move  enter inspect  " + fold + "/ filter  tab views  q quit")
 }
 
 func (s *resources) lines(m *Model, height int) []string {

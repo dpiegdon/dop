@@ -45,7 +45,7 @@ func TestContainerDetail(t *testing.T) {
 		"0.0.0.0:8080 → 80/tcp", "9000/tcp (not published)",
 		"/etc/web → /conf  ro", "→ volume", "shop_data → /data  rw",
 		"→ shop_front", "10.0.0.2  02:42:0a:00:00:02  aliases web, www",
-		"com.docker.compose.service=web", "MODE=••••••", "TOKEN=••••••", "e show env")
+		"com.docker.compose.service=web", "MODE=••••••", "TOKEN=••••••", "e env")
 	rejectView(t, m, "hunter2", "prod")
 
 	m = send(m, key("e"))

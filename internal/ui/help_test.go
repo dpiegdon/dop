@@ -1,0 +1,70 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dpiegdon/dop/internal/table"
+)
+
+func TestHelpScreen(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 100, Height: 12}, snapshot(60, 30), key("?"))
+	view := m.View()
+	for _, want := range []string{"dop  keys", "Everywhere", "containers, networks, volumes, images", "this help"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("help lacks %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "Logs") {
+		t.Errorf("the end of the help should need scrolling on 12 lines:\n%s", view)
+	}
+	m = send(m, key("?")) // already open: no second copy
+	if len(m.stack) != 1 {
+		t.Fatalf("stack depth %d, want 1", len(m.stack))
+	}
+	m = send(m, key("end"))
+	if view := m.View(); !strings.Contains(view, "jump to the newest line") {
+		t.Errorf("end should scroll to the last line:\n%s", view)
+	}
+	m = send(m, key("esc"))
+	if len(m.stack) != 0 || !strings.Contains(m.View(), "[1 containers]") {
+		t.Error("esc should return to the container table")
+	}
+
+	// Not while typing a filter, and reachable from other screens.
+	m = send(m, key("/"), key("?"))
+	if len(m.stack) != 0 || cs(m).filter.text != "?" {
+		t.Errorf("? while filtering is text: stack %d, filter %q", len(m.stack), cs(m).filter.text)
+	}
+	m = send(m, key("esc"), key("2"), key("?"))
+	if _, ok := m.top().(*help); !ok {
+		t.Error("? should open help from the networks view")
+	}
+}
+
+func TestHelpFitsNarrowTerminal(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 50, Height: 60}, snapshot(60, 30), key("?"))
+	for i, line := range strings.Split(m.View(), "\n") {
+		if n := len([]rune(stripANSI(line))); n > 50 {
+			t.Errorf("line %d is %d cells wide: %q", i, n, line)
+		}
+	}
+}
+
+func TestHintsStartWithTheirKey(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 120, Height: 12}, snapshot(60, 30))
+	screens := []screen{m.top(), newProcs("solo"), newLogs("solo"), newDetail("container", "solo"), &help{}, newNetworks()}
+	for _, s := range screens {
+		for _, item := range strings.Split(s.help(&m), "  ") {
+			key, desc, ok := strings.Cut(item, " ")
+			if !ok || key == "" || strings.ContainsAny(desc, "<>") {
+				t.Errorf("%T: hint %q is not a key followed by a description", s, item)
+			}
+		}
+		if n := len([]rune(s.help(&m))); n > 100 {
+			t.Errorf("%T: hints are %d cells wide, want at most 100", s, n)
+		}
+	}
+}

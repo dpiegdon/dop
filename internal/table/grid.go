@@ -17,7 +17,13 @@ const (
 	Good
 	Warn
 	Bad
+	// Hue is the first of NumHues colours that tell items apart: Hue,
+	// Hue+1 and so on.
+	Hue
 )
+
+// NumHues is the number of styles from Hue on.
+const NumHues = 8
 
 // Span is a run of text in one style.
 type Span struct {

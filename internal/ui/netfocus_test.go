@@ -20,8 +20,9 @@ func TestNetworkDetailShowsContainerTraffic(t *testing.T) {
 
 	snap.EndpointRatesFor = frontID
 	m = send(m, snap)
-	wantView(t, m, "0.0.0.0:8080 → 80/tcp  rx 3.0K/s tx 50/s", "10.0.0.3")
-	rejectView(t, m, "10.0.0.3  rx")
+	// Rates lead the line; only the container with an entry has them.
+	wantView(t, m, "rx 3.0K/s tx 50/s  10.0.0.2", "0.0.0.0:8080 → 80/tcp", "10.0.0.3")
+	rejectView(t, m, "rx 3.0K/s tx 50/s  10.0.0.3")
 }
 
 func TestNetworkFocusFollowsScreens(t *testing.T) {

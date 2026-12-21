@@ -1,0 +1,99 @@
+package ui
+
+import (
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dpiegdon/dop/internal/table"
+)
+
+// helpText lists every key. A line without a tab is a heading.
+var helpText = []string{
+	"Everywhere",
+	"1 2 3 4\tcontainers, networks, volumes, images",
+	"tab, shift+tab\tnext, previous view",
+	"↓ ↑, j k\tmove the cursor; ↑ on the first row hides it",
+	"PgDn PgUp, End Home, G g\tmove by page, to the last, to the first row",
+	"/\tfilter the list; enter keeps it, esc clears it",
+	"i\tdetails of the row",
+	"e\tevent pane on or off",
+	"esc, backspace, ←, h\tback; in a top-level view esc hides the cursor",
+	"?\tthis help",
+	"q, ctrl+c\tquit",
+	"",
+	"Containers",
+	"enter, →\tprocesses of the container; fold a group row",
+	"l\tfollow the log of the container, or of all containers of the group row",
+	"space\tfold the project or service at the cursor",
+	"< >, , .\tprevious, next sort column",
+	"r\treverse the sort order",
+	"t\tproject tree or flat list",
+	"o\trunning containers only",
+	"c\tclear the ! marker at the cursor; everywhere when the cursor is hidden",
+	"",
+	"Processes",
+	"< >, , .\tprevious, next sort column",
+	"r\treverse the sort order",
+	"t\tprocess tree or flat list",
+	"l\tfollow the container's log",
+	"",
+	"Networks, volumes, images",
+	"enter, →\tdetails of the row; fold a group row",
+	"space\tfold the project at the cursor",
+	"",
+	"Details",
+	"enter, →\tfollow the link at the cursor (lines marked →)",
+	"I\traw inspect JSON",
+	"e\tshow or mask environment values (containers)",
+	"",
+	"Logs",
+	"/\tfilter lines, also by container name in a group log",
+	"f\tpause or resume following",
+	"G, End\tjump to the newest line and follow",
+}
+
+var helpCols = []table.Col{{Width: 2}, {Width: 26}, {Width: 20, Flex: true}}
+
+// help is the screen listing all keys.
+type help struct {
+	list list
+}
+
+func (s *help) refresh(m *Model) {
+	keys := make([]string, len(helpText))
+	for i := range keys {
+		keys[i] = string(rune(i))
+	}
+	s.list.sync(keys, m.bodyHeight())
+}
+
+func (s *help) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
+	if !s.list.navigate(msg, m.bodyHeight()) {
+		return false, nil
+	}
+	s.refresh(m)
+	return true, nil
+}
+
+func (s *help) capturing() bool      { return false }
+func (s *help) title(*Model) string  { return "dop  keys" }
+func (s *help) header(*Model) string { return "" }
+func (s *help) help(*Model) string   { return "↑↓ scroll  esc back  q quit" }
+
+func (s *help) lines(m *Model, height int) []string {
+	cols := table.Fit(helpCols, m.width)
+	var out []string
+	for i := s.list.offset; i < len(helpText) && len(out) < height; i++ {
+		var cells []table.Cell
+		keys, action, ok := strings.Cut(helpText[i], "\t")
+		if !ok {
+			heading := []table.Col{{Width: m.width}}
+			out = append(out, m.row(heading, []table.Cell{table.Styled(keys, table.Bold)}, table.Plain, s.list.is(i)))
+			continue
+		}
+		cells = []table.Cell{nil, table.Text(keys), table.Text(action)}
+		out = append(out, m.row(cols, cells, table.Plain, s.list.is(i)))
+	}
+	return out
+}

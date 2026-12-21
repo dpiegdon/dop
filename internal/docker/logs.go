@@ -10,33 +10,59 @@ import (
 	"io"
 	"net/url"
 	"strconv"
+	"strings"
+	"time"
 )
 
-// maxLogLine is the length in bytes at which a log line is cut.
+// maxLogLine is the length in bytes, timestamp included, at which a log line
+// is cut.
 const maxLogLine = 64 << 10
 
 // LogLine is one line of a container's log, without its line ending.
 type LogLine struct {
 	Stderr bool
-	Text   string
+	// Time is when the line was logged; zero unless LogOptions.Timestamps
+	// is set and the line starts with a valid timestamp.
+	Time time.Time
+	Text string
 }
 
-// Logs passes the last tail lines of a container's log to emit, then new
-// ones as they are written. It returns nil when the stream or ctx ends. tty
-// says whether the container has a terminal (Container.TTY), which decides
-// the stream's format.
-func (c *Client) Logs(ctx context.Context, id string, tail int, tty bool, emit func(LogLine)) error {
-	resp, err := c.get(ctx, "/containers/"+url.PathEscape(id)+"/logs", url.Values{
-		"follow": {"1"}, "stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(tail)},
-	})
+// LogOptions control what Logs reads.
+type LogOptions struct {
+	Tail       int  // lines from before the call
+	TTY        bool // Container.TTY; decides the stream's format
+	Timestamps bool // set LogLine.Time
+}
+
+// Logs passes the last lines of a container's log to emit, then new ones as
+// they are written. It returns nil when the stream or ctx ends.
+func (c *Client) Logs(ctx context.Context, id string, opts LogOptions, emit func(LogLine)) error {
+	query := url.Values{
+		"follow": {"1"}, "stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(opts.Tail)},
+	}
+	if opts.Timestamps {
+		query.Set("timestamps", "1")
+		plain := emit
+		emit = func(l LogLine) { plain(splitTime(l)) }
+	}
+	resp, err := c.get(ctx, "/containers/"+url.PathEscape(id)+"/logs", query)
 	if err == nil {
 		defer resp.Body.Close()
-		err = readLogs(resp.Body, tty, emit)
+		err = readLogs(resp.Body, opts.TTY, emit)
 	}
 	if ctx.Err() != nil {
 		return nil
 	}
 	return err
+}
+
+// splitTime moves the timestamp at the start of a line's text to its Time.
+func splitTime(l LogLine) LogLine {
+	stamp, text, _ := strings.Cut(l.Text, " ")
+	if t, err := time.Parse(time.RFC3339Nano, stamp); err == nil {
+		l.Time, l.Text = t, text
+	}
+	return l
 }
 
 // readLogs parses a log stream until it ends. Partial lines are emitted at

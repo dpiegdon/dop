@@ -72,6 +72,7 @@ Everywhere:
 | `i` | details of the row; in the process view, of the container |
 | `e` | event pane on or off |
 | `esc`, `backspace`, `←`, `h` | back |
+| `?` | all keys |
 | `q`, `ctrl+c` | quit |
 
 The cursor starts hidden. `↓` shows it; `↑` on the first row hides it, as
@@ -80,7 +81,7 @@ does `esc` in a top-level view.
 | View | Key | Action |
 |---|---|---|
 | containers | `enter`, `→` | processes of the container; on a group row: fold |
-| containers, processes | `l` | follow the container's log |
+| containers, processes | `l` | follow the container's log; on a project or service row: the logs of all its containers |
 | containers, networks, volumes | `space` | fold the project or service at the cursor |
 | containers, processes | `<` `>` or `,` `.` | previous, next sort column |
 | containers, processes | `r` | reverse the sort order |
@@ -166,6 +167,12 @@ The last 200 lines of the container's log, then new ones as they arrive; at
 most 5000 are kept. Moving the cursor or `f` pauses following, `f` or `G`
 resumes it. stderr is yellow; ANSI colours are stripped. The stream ends when
 the container stops.
+
+On a project or service row, the logs of its visible containers are merged,
+each line prefixed with the container name, starting with the last 200 lines
+divided among the containers, at least 20 each. Containers of the project or
+service started later join with their new lines. `/` also matches the
+container name.
 
 ## Events
 

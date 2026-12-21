@@ -33,9 +33,9 @@ type Deps struct {
 	InspectRaw func(kind, id string) ([]byte, error)
 	// RefreshVolumeSizes starts a background computation of volume sizes.
 	RefreshVolumeSizes func()
-	// Logs passes the last tail lines of a container's log and then new
-	// ones to emit until ctx or the log ends.
-	Logs func(ctx context.Context, id string, tail int, tty bool, emit func(docker.LogLine)) error
+	// Logs passes the last lines of a container's log and then new ones to
+	// emit until ctx or the log ends.
+	Logs func(ctx context.Context, id string, opts docker.LogOptions, emit func(docker.LogLine)) error
 }
 
 // screen is one full-screen view.
@@ -95,6 +95,15 @@ var (
 		table.Good: lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
 		table.Warn: lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
 		table.Bad:  lipgloss.NewStyle().Foreground(lipgloss.Color("1")),
+
+		table.Hue:     lipgloss.NewStyle().Foreground(lipgloss.Color("6")),
+		table.Hue + 1: lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
+		table.Hue + 2: lipgloss.NewStyle().Foreground(lipgloss.Color("5")),
+		table.Hue + 3: lipgloss.NewStyle().Foreground(lipgloss.Color("4")),
+		table.Hue + 4: lipgloss.NewStyle().Foreground(lipgloss.Color("14")),
+		table.Hue + 5: lipgloss.NewStyle().Foreground(lipgloss.Color("10")),
+		table.Hue + 6: lipgloss.NewStyle().Foreground(lipgloss.Color("13")),
+		table.Hue + 7: lipgloss.NewStyle().Foreground(lipgloss.Color("12")),
 	}
 )
 
@@ -250,6 +259,10 @@ func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
 	case "e":
 		m.showEvents = !m.showEvents
 		m.top().refresh(m)
+	case "?":
+		if _, open := top.(*help); !open {
+			m.push(&help{})
+		}
 	}
 	return nil
 }
@@ -310,7 +323,7 @@ func (m Model) View() string {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
-	b.WriteString(styled(table.Dim, m.fit(top.help(&m))))
+	b.WriteString(m.hints(top.help(&m)))
 	return b.String()
 }
 
@@ -358,6 +371,21 @@ func (m *Model) sortedHeader(cols []table.Col, title, arrow string) string {
 		b.WriteString(styleHeader.Render(strings.Repeat(" ", m.width-used)))
 	}
 	return b.String()
+}
+
+// hints renders the key hints of the last line: items are separated by two
+// spaces, and each starts with its key, which is set apart from the dimmed
+// description.
+func (m *Model) hints(line string) string {
+	items := strings.Split(m.fit(line), "  ")
+	for i, item := range items {
+		key, desc, found := strings.Cut(item, " ")
+		if found {
+			desc = " " + desc
+		}
+		items[i] = key + styled(table.Dim, desc)
+	}
+	return strings.Join(items, styled(table.Dim, "  "))
 }
 
 // fit cuts or pads a plain line to the screen width.
