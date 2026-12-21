@@ -2,6 +2,7 @@ package table
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ type Cells struct {
 	CPU, CPULimit    string
 	Mem, MemLimit    string
 	Net, Disk, Pids  string
+	Published        string  // reachable host ports, "" for none
 	CPUFrac, MemFrac float64 // usage as a fraction of the limit, -1 without one
 	Throttled, OOM   bool
 	Dim              bool // not running: nothing to measure
@@ -33,6 +35,9 @@ func Format(r *Row, now time.Time) Cells {
 		c.Health = r.Container.Health
 		c.State = containerState(r.Container, now)
 		c.Dim = !r.Container.Running()
+	}
+	if r.Published > 0 {
+		c.Published = strconv.Itoa(r.Published)
 	}
 	if !m.OK {
 		return c
@@ -188,8 +193,8 @@ const SparkWidth = 8
 // ContainerCols returns the columns of the container table.
 func ContainerCols() []Col {
 	return []Col{
-		{Title: "NAME", Width: 16, Flex: true},
-		{Title: "STATE", Width: 15},
+		{Title: "NAME", Width: 14, Flex: true},
+		{Title: "STATE", Width: 14},
 		{Title: "HEALTH", Width: 9, Prio: 1},
 		{Title: "CPU%", Width: 6, Right: true},
 		{Title: "CPU/LIMIT", Width: 13, Prio: 2},
@@ -198,7 +203,8 @@ func ContainerCols() []Col {
 		{Title: "MEM/LIMIT", Width: 13, Prio: 3},
 		{Title: "NET rx/tx", Width: 11, Right: true, Prio: 5},
 		{Title: "DISK r/w", Width: 11, Right: true, Prio: 6},
-		{Title: "PIDS", Width: 8, Right: true, Prio: 4},
+		{Title: "PIDS", Width: 7, Right: true, Prio: 4},
+		{Title: "PUB", Width: 3, Right: true, Prio: 4},
 	}
 }
 
@@ -223,6 +229,7 @@ func (c *Cells) Grid(bars bool, history []float64) []Cell {
 		Text(c.Net),
 		Text(c.Disk),
 		Text(c.Pids),
+		Styled(c.Published, Warn),
 	}
 }
 

@@ -269,3 +269,27 @@ func TestContainerNamesAreCleaned(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishedColumn(t *testing.T) {
+	port := func(host int, ip string) docker.Port {
+		return docker.Port{ContainerPort: 80, Proto: "tcp", HostIP: ip, HostPort: host}
+	}
+	mk := func(name string, ports ...docker.Port) Entry {
+		return Entry{C: &docker.Container{ID: name, Name: name, State: "running", Ports: ports,
+			Labels: map[string]string{docker.LabelProject: "p", docker.LabelService: name}}}
+	}
+	rows := Build(Snapshot{Entries: []Entry{
+		mk("a", port(80, "0.0.0.0"), port(443, "0.0.0.0")), mk("b", port(81, "0.0.0.0")), mk("c", port(82, "127.0.0.1")),
+	}}, Options{})
+	got := map[string]string{}
+	for i := range rows {
+		cells := Format(&rows[i], time.Time{})
+		got[rows[i].Name] = cells.Published
+	}
+	want := map[string]string{"p": "3", "a": "2", "b": "1", "c": ""}
+	for name, w := range want {
+		if got[name] != w {
+			t.Errorf("%s: published %q, want %q (all: %v)", name, got[name], w, got)
+		}
+	}
+}

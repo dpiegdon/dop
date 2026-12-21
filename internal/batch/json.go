@@ -24,6 +24,15 @@ type jsonHost struct {
 	MemUsed    uint64  `json:"mem_used_bytes"`
 }
 
+// jsonPort is a published port.
+type jsonPort struct {
+	HostIP        string `json:"host_ip"`
+	HostPort      int    `json:"host_port"`
+	ContainerPort int    `json:"container_port"`
+	Proto         string `json:"proto"`
+	Reachable     bool   `json:"reachable"`
+}
+
 type jsonContainer struct {
 	ID           string     `json:"id"`
 	Name         string     `json:"name"`
@@ -35,6 +44,7 @@ type jsonContainer struct {
 	ExitCode     *int       `json:"exit_code,omitempty"`
 	StartedAt    *time.Time `json:"started_at,omitempty"`
 	RestartCount int        `json:"restart_count"`
+	Ports        []jsonPort `json:"ports,omitempty"`
 
 	CPUPercent    *float64 `json:"cpu_percent,omitempty"`
 	CPULimit      float64  `json:"cpu_limit_cores,omitempty"`
@@ -70,6 +80,11 @@ func WriteJSON(w io.Writer, snap table.Snapshot, opts table.Options) error {
 		jc := jsonContainer{
 			ID: c.ID, Name: c.Name, Project: c.Project(), Service: c.Service(), Image: c.Image,
 			State: c.State, Health: c.Health, RestartCount: c.RestartCount,
+		}
+		for _, p := range c.Ports {
+			if p.HostPort != 0 {
+				jc.Ports = append(jc.Ports, jsonPort{p.HostIP, p.HostPort, p.ContainerPort, p.Proto, p.Reachable()})
+			}
 		}
 		if c.Running() {
 			jc.StartedAt = &c.StartedAt

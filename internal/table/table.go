@@ -128,6 +128,9 @@ type Row struct {
 	// Health is the worst health among the group's containers:
 	// unhealthy, then starting, then healthy; "" when none has a health check.
 	Health string
+	// Published is the number of host ports reachable from other hosts;
+	// summed for group rows.
+	Published int
 	// Members are the IDs of the group's visible containers.
 	Members []string
 }
@@ -148,6 +151,7 @@ func (n *node) count(c *docker.Container) {
 
 func (n *node) include(e *Entry) {
 	n.row.Members = append(n.row.Members, e.C.ID)
+	n.row.Published += e.C.Published()
 	add(&n.row.Metrics, e.M)
 }
 
@@ -201,7 +205,7 @@ func Build(snap Snapshot, opts Options) []Row {
 		if !contains(opts.Filter, c.Name, c.Project(), c.Image) {
 			continue
 		}
-		leaf := &node{row: Row{Kind: RowContainer, Key: "c:" + c.ID, Group: key, Name: c.Name, Container: c, Metrics: e.M}}
+		leaf := &node{row: Row{Kind: RowContainer, Key: "c:" + c.ID, Group: key, Name: c.Name, Container: c, Metrics: e.M, Published: c.Published()}}
 		if opts.Flat {
 			flat = append(flat, leaf.row)
 			continue

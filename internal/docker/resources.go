@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/url"
 	"slices"
 	"strconv"
@@ -34,6 +35,32 @@ type Port struct {
 	Proto         string // tcp, udp, sctp
 	HostIP        string
 	HostPort      int // 0 when exposed but not published
+}
+
+// Reachable reports whether the port is published on an address other
+// hosts can connect to.
+func (p Port) Reachable() bool {
+	if p.HostPort == 0 {
+		return false
+	}
+	ip := net.ParseIP(p.HostIP)
+	return ip == nil || !ip.IsLoopback()
+}
+
+// Published returns the number of the container's reachable host ports; one
+// published on several addresses counts once.
+func (c *Container) Published() int {
+	type hostPort struct {
+		port  int
+		proto string
+	}
+	seen := map[hostPort]bool{}
+	for _, p := range c.Ports {
+		if p.Reachable() {
+			seen[hostPort{p.HostPort, p.Proto}] = true
+		}
+	}
+	return len(seen)
 }
 
 // Mount is a file system mounted into a container.

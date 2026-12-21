@@ -425,3 +425,16 @@ func TestVolumeSizesBeforeSync(t *testing.T) {
 	}
 	check(t, "sizes", volumeSizes(s), "a:10")
 }
+
+func TestPublished(t *testing.T) {
+	c := &docker.Container{Ports: []docker.Port{
+		{ContainerPort: 80, Proto: "tcp", HostIP: "0.0.0.0", HostPort: 8080},
+		{ContainerPort: 80, Proto: "tcp", HostIP: "::", HostPort: 8080}, // same mapping
+		{ContainerPort: 53, Proto: "udp", HostIP: "192.168.1.5", HostPort: 53},
+		{ContainerPort: 5432, Proto: "tcp", HostIP: "127.0.0.1", HostPort: 5432},
+		{ContainerPort: 9000, Proto: "tcp", HostIP: "::1", HostPort: 9000},
+		{ContainerPort: 443, Proto: "tcp"}, // exposed only
+	}}
+	check(t, "published", c.Published(), 2)
+	check(t, "none", (&docker.Container{}).Published(), 0)
+}

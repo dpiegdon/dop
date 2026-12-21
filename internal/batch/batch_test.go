@@ -38,7 +38,7 @@ func TestWrite(t *testing.T) {
 	checkLines(t, out.String(), []string{
 		"dop 12:30:00 2 containers (1 running) CPU 2.3 of 8 cores MEM 6.0G/16G",
 		"error: connection lost",
-		"NAME STATE HEALTH CPU% CPU/LIMIT MEM MEM/LIMIT NET rx/tx DISK r/w PIDS",
+		"NAME STATE HEALTH CPU% CPU/LIMIT MEM MEM/LIMIT NET rx/tx DISK r/w PIDS PUB",
 		"▼ shop 1/1 up healthy 150% T 512M 2.0K/0 0/0 12",
 		"└ web up 2h healthy 150% 75% of 2 T 512M 50% of 1.0G 2.0K/0 0/0 12",
 		"▼ (standalone) 0/1 up",

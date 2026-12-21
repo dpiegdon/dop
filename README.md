@@ -4,14 +4,14 @@ A `top` for Docker containers, grouped by compose project. Read-only.
 
 ```
 dop  [1 containers] 2 networks 3 volumes 4 images  11 containers (10 running)   CPU 3.1 of 8 cores   MEM 4.9G/16G  sort: cpu↓
-NAME                 STATE         HEALTH      CPU% CPU/LIMIT     HISTORY     MEM MEM/LIMIT       NET rx/tx    DISK r/w     PIDS
-▼ shop               5/5 up        healthy     256% T             ▅▆▇█▇▆▇█   2.3G !               1.9M/4.4M    1.2M/14M      150
-  ├ ▼ web ×2         2/2 up        healthy     120%               ▆▇█▇▆▇██   741M                 870K/3.4M    3.0K/27K       47
-  │   ├ web-2        up 3h         healthy      68% ██░░░ 2       ▇██▇▆▇██   393M ██░░░ 1.0G      420K/1.6M    1.0K/12K       24
-  │   └ web-1        up 3h         healthy      52% █░░░░ 2       ▆▇█▇▆▅▆▇   348M ██░░░ 1.0G      450K/1.8M    2.0K/15K       23
+NAME                 STATE         HEALTH      CPU% CPU/LIMIT     HISTORY     MEM MEM/LIMIT       NET rx/tx    DISK r/w     PIDS PUB
+▼ shop               5/5 up        healthy     256% T             ▅▆▇█▇▆▇█   2.3G !               1.9M/4.4M    1.2M/14M      150   4
+  ├ ▼ web ×2         2/2 up        healthy     120%               ▆▇█▇▆▇██   741M                 870K/3.4M    3.0K/27K       47   4
+  │   ├ web-2        up 3h         healthy      68% ██░░░ 2       ▇██▇▆▇██   393M ██░░░ 1.0G      420K/1.6M    1.0K/12K       24   2
+  │   └ web-1        up 3h         healthy      52% █░░░░ 2       ▆▇█▇▆▅▆▇   348M ██░░░ 1.0G      450K/1.8M    2.0K/15K       23   2
   ├ db               up 2d         healthy      82%               ▅▆█▇▆▇██   1.4G █████ 1.5G !    900K/650K    1.2M/14M       36
   └ worker           up 14s ↻8 ●                50% █████ 0.5 T   ████████   155M                   30K/25K       0/40K   61/100
-▼ (standalone)       2/2 up        unhealthy     2%               ▃▃▄▃▃▃▄▃    68M                 2.1K/1.1K    10K/5.0K       11
+▼ (standalone)       2/2 up        unhealthy     2%               ▃▃▄▃▃▃▄▃    68M                 2.1K/1.1K    10K/5.0K       11   1
 ```
 
 ## Requirements
@@ -55,7 +55,7 @@ default `~/.docker`, holds `ca.pem`, `cert.pem` and `key.pem`.
 | `-flat` | no grouping by compose project |
 | `-b` | batch mode: plain text to stdout, first output after one delay |
 | `-n N` | batch: stop after N updates (default: run until interrupted) |
-| `-json` | batch: one JSON document per line; containers as a flat list, unknown values omitted |
+| `-json` | batch: one JSON document per line; containers as a flat list with their published ports, unknown values omitted |
 | `-c NAME` | batch: processes of one container, by name or ID prefix |
 | `-version` | print the version |
 | `-cgroup-root DIR`, `-proc-root DIR` | where cgroup v2 and proc are mounted (default `/sys/fs/cgroup`, `/proc`) |
@@ -122,6 +122,7 @@ least important first.
 | NET rx/tx | bytes/s over all interfaces but `lo`; `host` in host network mode |
 | DISK r/w | bytes/s read and written |
 | PIDS | tasks, with the limit if one is set |
+| PUB | host ports reachable from other hosts: published, not on loopback only. Groups: the sum |
 
 Limit bars are green, yellow from 70 % and red from 90 %. Limit columns are
 empty when no limit is set.
@@ -160,10 +161,12 @@ Networks and volumes are grouped by compose project.
 
 Details of a container, network, volume or image, updated live. Links lead
 to related objects: a container's image, volumes and networks; a network's,
-volume's or image's containers. Network details show each container's
-traffic on that network (source `cgroup` only); for containers on several
-networks this needs permission to read `/proc/PID/root` (root). Environment
-values are masked until `e`; the raw JSON is not masked.
+volume's or image's containers. Published ports are yellow when reachable
+from other hosts, plain on loopback only, dim when not published. Network
+details show each container's traffic on that network (source `cgroup`
+only); for containers on several networks this needs permission to read
+`/proc/PID/root` (root). Environment values are masked until `e`; the raw
+JSON is not masked.
 
 ## Logs
 

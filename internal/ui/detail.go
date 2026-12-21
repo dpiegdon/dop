@@ -354,7 +354,7 @@ func (b *detailBuilder) container(c *docker.Container, showEnv bool) {
 
 	b.begin("Ports")
 	for _, p := range c.Ports {
-		b.text("port", portText(p))
+		b.add("port", detailLine{cell: append(table.Text("  "), portSpan(p))})
 	}
 	b.end()
 
@@ -422,12 +422,13 @@ func (b *detailBuilder) network(n *docker.Network) {
 				text = fmt.Sprintf("rx %s/s tx %s/s  ", table.Bytes(r.Rx), table.Bytes(r.Tx))
 			}
 			text += endpointText(ep)
+			var ports []table.Span
 			for _, p := range c.Ports {
 				if p.HostPort != 0 {
-					text += "  " + portText(p)
+					ports = append(ports, plain("  "), portSpan(p))
 				}
 			}
-			b.link(docker.KindContainer, c.ID, c.Name, strings.TrimSpace(text))
+			b.link(docker.KindContainer, c.ID, c.Name, strings.TrimSpace(text), ports...)
 		}
 	}
 	b.end()
@@ -548,6 +549,19 @@ func portText(p docker.Port) string {
 		return port + " (not published)"
 	}
 	return net.JoinHostPort(p.HostIP, strconv.Itoa(p.HostPort)) + " → " + port
+}
+
+// portSpan styles a port by exposure: reachable from other hosts, published
+// on loopback only, or not published.
+func portSpan(p docker.Port) table.Span {
+	style := table.Dim
+	switch {
+	case p.Reachable():
+		style = table.Warn
+	case p.HostPort != 0:
+		style = table.Plain
+	}
+	return table.Span{Text: portText(p), Style: style}
 }
 
 // mountTarget describes where and how something is mounted.
