@@ -1,0 +1,4 @@
+{"actor": "claude", "at": "2026-12-21T21:51:12+00:00", "kind": "created", "ref": "main@e567fc9", "text": "Container table TUI grouped by compose project"}
+{"actor": "claude", "at": "2026-12-21T21:51:12+00:00", "kind": "dependency", "ref": "main@e567fc9", "text": "T-2 T-3"}
+{"actor": "claude", "at": "2026-12-21T21:58:20+00:00", "kind": "claimed", "ref": "main@707b01f", "text": "claude"}
+{"actor": "claude", "at": "2026-12-21T22:06:45+00:00", "kind": "closed", "ref": "main@4edf976", "text": "Unit tests pass with -race. Driven interactively in tmux against cmd/dopfake at 130 columns: move, fold, sort, invert, filter, flat, running-only, resize, quit all behave. Found and fixed there: cursor attached to the wrong row at startup; several keys arriving in one message were ignored. Terminals narrower than the table cut off the right-hand columns (follow-up ticket). Not run against a real daemon (T-13)."}
