@@ -1,3 +1,4 @@
 {"actor": "claude", "at": "2026-12-21T22:38:57+00:00", "kind": "created", "ref": "main@2bf4e7b", "text": "Tail logs of a whole compose project or service"}
 {"actor": "claude", "at": "2026-12-21T22:47:34+00:00", "kind": "claimed", "ref": "main@37a5a22", "text": "claude"}
 {"actor": "claude", "at": "2026-12-21T22:47:34+00:00", "kind": "note", "ref": "main@37a5a22", "text": "Being implemented by a subagent since shortly after the ticket was filed; the claim was made late."}
+{"actor": "claude", "at": "2026-12-21T22:53:24+00:00", "kind": "closed", "ref": "main@64f9bec", "text": "Unit tests pass with -race (25x for the log tests); real binary against dopfake in tmux shows the shop project log with 5 prefixed members. Later joiners use tail 0, so lines between a start and the next refresh are missed. Not against a real daemon."}
