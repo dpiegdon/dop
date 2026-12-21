@@ -1,0 +1,17 @@
+{
+  "body": "cmd/dopfake: serves a fake Docker API on a unix socket and maintains a changing fake cgroup/proc tree so the real binary can be exercised where Docker cannot run.",
+  "created_at": "2026-12-21T21:51:12+00:00",
+  "deps": [
+    "T-2",
+    "T-3"
+  ],
+  "id": "T-6",
+  "labels": [
+    "ops",
+    "agent",
+    "ready"
+  ],
+  "priority": 2,
+  "title": "Dev fake daemon and cgroup tree for testing without Docker",
+  "updated_at": "2026-12-21T21:51:12+00:00"
+}
