@@ -1,0 +1,15 @@
+{
+  "body": "Read-only views switched with 1-4/Tab, grouped by compose project. Networks with live traffic from the bridge interface and per-container interfaces matched by MAC. Volume sizes fetched async and cached. Inspect pane (i) with masked env values, raw JSON (I), cross-links between objects. Refresh from Docker events.",
+  "created_at": "2026-12-21T21:51:13+00:00",
+  "deps": [
+    "T-4"
+  ],
+  "id": "T-9",
+  "labels": [
+    "feature",
+    "agent"
+  ],
+  "priority": 3,
+  "title": "Network, volume and image views with inspect pane",
+  "updated_at": "2026-12-21T21:51:13+00:00"
+}
