@@ -426,7 +426,7 @@ func (s *logs) subject() string {
 func (s *logs) header(*Model) string { return "" }
 
 func (s *logs) help(*Model) string {
-	return s.filter.help("? help  ↑↓ move  f pause  G newest  / filter  esc back  q quit")
+	return s.filter.help("? help  ↑↓ move  f pause  G newest  / filter  q back")
 }
 
 func (s *logs) lines(m *Model, height int) []string {

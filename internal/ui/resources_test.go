@@ -178,9 +178,16 @@ func TestResourceViewsNarrowAndQuit(t *testing.T) {
 				t.Errorf("%v: line %d is %d cells wide", keys, i, n)
 			}
 		}
+		// q walks back one screen at a time and quits from the top level.
+		for len(m.stack) > 0 {
+			depth := len(m.stack)
+			if m = send(m, key("q")); len(m.stack) != depth-1 {
+				t.Fatalf("%v: q should go back one screen", keys)
+			}
+		}
 		_, cmd := m.Update(key("q"))
 		if cmd == nil {
-			t.Errorf("%v: q should quit", keys)
+			t.Errorf("%v: q should quit at the top level", keys)
 			continue
 		}
 		if _, ok := cmd().(tea.QuitMsg); !ok {

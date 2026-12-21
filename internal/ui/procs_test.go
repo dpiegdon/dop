@@ -81,7 +81,7 @@ func TestProcsView(t *testing.T) {
 	view := stripANSI(m.View())
 	for _, want := range []string{
 		"dop  solo  processes   3 processes   CPU 1%   MEM 100M   sort: cpu↓",
-		"PID", "COMMAND", "101", "30%", "50M", "web serve", "job queue", "tini -- run", "esc back",
+		"PID", "COMMAND", "101", "30%", "50M", "web serve", "job queue", "tini -- run", "q back",
 	} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
@@ -194,13 +194,9 @@ func TestProcsQuit(t *testing.T) {
 		t.Errorf("q while typing: command %v, filter %q", cmd != nil, ps(next.(Model)).filter.text)
 	}
 
-	m = send(next.(Model), key("esc"))
-	_, cmd = m.Update(key("q"))
-	if cmd == nil {
-		t.Fatal("q should quit")
-	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Fatal("q should produce a quit message")
+	m = send(next.(Model), key("esc"), key("q"))
+	if len(m.stack) != 0 {
+		t.Errorf("q should go back to the container table: stack depth %d", len(m.stack))
 	}
 }
 

@@ -18,9 +18,10 @@ var helpText = []string{
 	"/\tfilter the list; enter keeps it, esc clears it",
 	"i\tdetails of the row",
 	"e\tevent pane on or off",
+	"q\tback; quit from a top-level view",
 	"esc, backspace, ←, h\tback; in a top-level view esc hides the cursor",
 	"?\tthis help",
-	"q, ctrl+c\tquit",
+	"ctrl+c\tquit",
 	"",
 	"Containers",
 	"enter, →\tprocesses of the container; fold a group row",
@@ -79,7 +80,7 @@ func (s *help) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 func (s *help) capturing() bool      { return false }
 func (s *help) title(*Model) string  { return "dop  keys" }
 func (s *help) header(*Model) string { return "" }
-func (s *help) help(*Model) string   { return "↑↓ scroll  esc back  q quit" }
+func (s *help) help(*Model) string   { return "↑↓ scroll  q back" }
 
 func (s *help) lines(m *Model, height int) []string {
 	cols := table.Fit(helpCols, m.width)

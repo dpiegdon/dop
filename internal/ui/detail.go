@@ -120,7 +120,7 @@ func (s *detail) title(*Model) string {
 func (s *detail) header(*Model) string { return "" }
 
 func (s *detail) help(*Model) string {
-	h := "? help  ↑↓ move  enter follow  I json  esc back  q quit"
+	h := "? help  ↑↓ move  enter follow  I json  q back"
 	if s.kind == docker.KindContainer {
 		h += "  e env"
 	}
@@ -193,7 +193,7 @@ func (s *raw) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 
 func (s *raw) title(*Model) string  { return s.heading }
 func (s *raw) header(*Model) string { return "" }
-func (s *raw) help(*Model) string   { return "↑↓ move  esc back  q quit" }
+func (s *raw) help(*Model) string   { return "↑↓ move  q back" }
 
 func (s *raw) lines(m *Model, height int) []string {
 	base := table.Plain

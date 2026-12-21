@@ -71,9 +71,10 @@ Everywhere:
 | `/` | filter a list: `enter` keeps it, `esc` clears it |
 | `i` | details of the row; in the process view, of the container |
 | `e` | event pane on or off |
+| `q` | back; quit from a top-level view |
 | `esc`, `backspace`, `←`, `h` | back |
 | `?` | all keys |
-| `q`, `ctrl+c` | quit |
+| `ctrl+c` | quit |
 
 The cursor starts hidden. `↓` shows it; `↑` on the first row hides it, as
 does `esc` in a top-level view.

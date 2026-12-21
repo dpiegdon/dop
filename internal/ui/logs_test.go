@@ -364,15 +364,11 @@ func TestLogsEnd(t *testing.T) {
 	r.wantBody("ended without output", "— log stream ended —")
 }
 
-func TestLogsQuit(t *testing.T) {
+func TestLogsQBack(t *testing.T) {
 	r := newLogRun(t, 140, 8)
 	r.open()
-	_, cmd := r.m.Update(key("q"))
-	if cmd == nil {
-		t.Fatal("q should quit")
-	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Error("q should produce a quit message")
+	if m := send(r.m, key("q")); len(m.stack) != 0 {
+		t.Errorf("q should close the log: stack depth %d", len(m.stack))
 	}
 }
 

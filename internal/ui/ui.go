@@ -243,8 +243,13 @@ func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
 		return cmd
 	}
 	switch msg.String() {
-	case "q", "ctrl+c":
+	case "ctrl+c":
 		return tea.Quit
+	case "q":
+		if len(m.stack) == 0 {
+			return tea.Quit
+		}
+		m.pop()
 	case "esc", "backspace", "left", "h":
 		if d, ok := top.(deselecter); ok && len(m.stack) == 0 && msg.Type == tea.KeyEsc {
 			d.deselect(m)

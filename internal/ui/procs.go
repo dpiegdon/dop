@@ -155,7 +155,7 @@ func (s *procs) header(*Model) string {
 }
 
 func (s *procs) help(*Model) string {
-	return s.filter.help("? help  ↑↓ move  <> sort  t tree  / filter  l logs  i inspect  esc back  q quit")
+	return s.filter.help("? help  ↑↓ move  <> sort  t tree  / filter  l logs  i inspect  q back")
 }
 
 func (s *procs) lines(m *Model, height int) []string {
