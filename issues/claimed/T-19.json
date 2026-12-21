@@ -6,7 +6,8 @@
     "feature",
     "agent"
   ],
+  "owner": "claude",
   "priority": 4,
   "title": "Resource view gaps: custom bridge names, image reference matching, per-network container traffic",
-  "updated_at": "2026-12-21T22:26:00+00:00"
+  "updated_at": "2026-12-21T22:36:18+00:00"
 }
