@@ -1,0 +1,197 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dpiegdon/dop/internal/docker"
+	"github.com/dpiegdon/dop/internal/sample"
+	"github.com/dpiegdon/dop/internal/table"
+)
+
+func snapshot(cpuA, cpuB float64) SnapshotMsg {
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	mk := func(name, project, health string, cpu float64) table.Entry {
+		c := &docker.Container{ID: name, Name: name, State: "running", Health: health, StartedAt: now.Add(-time.Hour)}
+		if project != "" {
+			c.Labels = map[string]string{docker.LabelProject: project, docker.LabelService: strings.TrimPrefix(name, project+"-")}
+		}
+		return table.Entry{C: c, M: sample.Metrics{OK: true, HasRates: true, CPUPercent: cpu, CPULimit: 2, MemUsage: 100 << 20}}
+	}
+	return SnapshotMsg{
+		Time: now,
+		Host: sample.Host{CPUs: 8, CPUPercent: 150, MemTotal: 16 << 30, MemUsed: 4 << 30},
+		Entries: []table.Entry{
+			mk("shop-a", "shop", "healthy", cpuA),
+			mk("shop-b", "shop", "unhealthy", cpuB),
+			mk("solo", "", "", 1),
+		},
+	}
+}
+
+func send(m Model, msgs ...tea.Msg) Model {
+	for _, msg := range msgs {
+		next, _ := m.Update(msg)
+		m = next.(Model)
+	}
+	return m
+}
+
+func key(s string) tea.Msg {
+	switch s {
+	case "down":
+		return tea.KeyMsg{Type: tea.KeyDown}
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	case " ":
+		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+}
+
+func rowNames(m Model) string {
+	var out []string
+	for _, r := range m.rows {
+		out = append(out, r.Name)
+	}
+	return strings.Join(out, ",")
+}
+
+func TestViewShowsTable(t *testing.T) {
+	m := send(New(table.Options{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	view := m.View()
+	for _, want := range []string{
+		"3 containers (3 running)", "CPU 1.5 of 8 cores", "MEM 4.0G/16G",
+		"NAME", "HEALTH", "shop", "2/2 up", "unhealthy", "up 1h", "60%", "100M", "(standalone)", "solo",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q:\n%s", want, view)
+		}
+	}
+	if lines := strings.Count(view, "\n") + 1; lines != 12 {
+		t.Errorf("view has %d lines, want the full 12-line screen", lines)
+	}
+}
+
+func TestCursorFollowsRowAcrossResort(t *testing.T) {
+	m := send(New(table.Options{Sort: table.SortCPU}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m = send(m, key("down")) // onto shop-a, the busiest
+	if got := m.rows[m.cursor].Name; got != "a" {
+		t.Fatalf("cursor on %q, want a", got)
+	}
+	m = send(m, snapshot(10, 90)) // b overtakes a
+	if got := m.rows[m.cursor].Name; got != "a" || m.cursor != 2 {
+		t.Errorf("cursor on %q at %d, want a at 2", got, m.cursor)
+	}
+}
+
+func TestKeys(t *testing.T) {
+	m := send(New(table.Options{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+
+	m = send(m, key("down"), key(" ")) // fold from a container row
+	if got := rowNames(m); got != "shop,(standalone),solo" {
+		t.Errorf("after fold: %s", got)
+	}
+	if m.rows[m.cursor].Name != "shop" {
+		t.Errorf("cursor should land on the folded project, is on %q", m.rows[m.cursor].Name)
+	}
+	m = send(m, key(" "), key("t"))
+	if got := rowNames(m); got != "shop-a,shop-b,solo" {
+		t.Errorf("flat: %s", got)
+	}
+	m = send(m, key(">"), key("i")) // cpu, ascending
+	if got := rowNames(m); got != "solo,shop-b,shop-a" {
+		t.Errorf("sorted by cpu reversed: %s", got)
+	}
+
+	m = send(m, key("/"), key("s"), key("o"), key("l"))
+	if !m.filtering || rowNames(m) != "solo" {
+		t.Errorf("while typing filter: filtering=%v rows=%s", m.filtering, rowNames(m))
+	}
+	m = send(m, key("enter"))
+	if m.filtering || rowNames(m) != "solo" {
+		t.Errorf("enter should keep the filter: filtering=%v rows=%s", m.filtering, rowNames(m))
+	}
+	m = send(m, key("esc"))
+	if m.opts.Filter != "" || len(m.rows) != 3 {
+		t.Errorf("esc should clear the filter: %q %s", m.opts.Filter, rowNames(m))
+	}
+
+	// While typing a filter, letters are text, not commands.
+	m = send(m, key("/"), key("q"), key("t"))
+	if m.opts.Filter != "qt" || !m.opts.Flat {
+		t.Errorf("filter text %q, flat %v", m.opts.Filter, m.opts.Flat)
+	}
+}
+
+func TestQuit(t *testing.T) {
+	_, cmd := New(table.Options{}).Update(key("q"))
+	if cmd == nil {
+		t.Fatal("q should quit")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("q should produce a quit message")
+	}
+}
+
+func TestScrolling(t *testing.T) {
+	// Height 5 leaves two table rows.
+	m := send(New(table.Options{Flat: true}), tea.WindowSizeMsg{Width: 140, Height: 5}, snapshot(60, 30))
+	m = send(m, key("down"), key("down"))
+	if m.cursor != 2 || m.offset != 1 {
+		t.Errorf("cursor %d offset %d, want 2 and 1", m.cursor, m.offset)
+	}
+	if view := m.View(); strings.Contains(view, "shop-a") || !strings.Contains(view, "solo") {
+		t.Errorf("first row should have scrolled out:\n%s", view)
+	}
+}
+
+func TestNarrowTerminalDoesNotOverflow(t *testing.T) {
+	m := send(New(table.Options{}), tea.WindowSizeMsg{Width: 60, Height: 10}, snapshot(60, 30))
+	for i, line := range strings.Split(m.View(), "\n") {
+		if n := len([]rune(stripANSI(line))); n > 60 {
+			t.Errorf("line %d is %d cells wide", i, n)
+		}
+	}
+}
+
+func stripANSI(s string) string {
+	var b strings.Builder
+	in := false
+	for _, r := range s {
+		switch {
+		case r == 0x1b:
+			in = true
+		case in && r == 'm':
+			in = false
+		case !in:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func TestCursorStaysOnTopUntilMoved(t *testing.T) {
+	m := send(New(table.Options{Sort: table.SortCPU, Flat: true}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m = send(m, snapshot(10, 90)) // a different row is on top now
+	if m.cursor != 0 || m.rows[0].Name != "shop-b" {
+		t.Errorf("cursor %d, top row %q", m.cursor, m.rows[0].Name)
+	}
+}
+
+func TestCoalescedKeys(t *testing.T) {
+	m := send(New(table.Options{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m = send(m, key("jj")) // two keys delivered as one message
+	if m.cursor != 2 {
+		t.Errorf("cursor %d, want 2", m.cursor)
+	}
+	m = send(m, key("/solo"))
+	if !m.filtering || m.opts.Filter != "solo" {
+		t.Errorf("filtering %v, filter %q", m.filtering, m.opts.Filter)
+	}
+}

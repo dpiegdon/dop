@@ -1,0 +1,181 @@
+package table
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dpiegdon/dop/internal/docker"
+	"github.com/dpiegdon/dop/internal/sample"
+)
+
+func ct(name, project, service, number, state, health string) *docker.Container {
+	c := &docker.Container{ID: "id-" + name, Name: name, State: state, Health: health, Image: "img/" + name}
+	if project != "" {
+		c.Labels = map[string]string{docker.LabelProject: project, docker.LabelService: service, docker.LabelNumber: number}
+	}
+	return c
+}
+
+func usage(cpu float64, mem uint64) sample.Metrics {
+	return sample.Metrics{OK: true, HasRates: true, CPUPercent: cpu, MemUsage: mem, Pids: 1}
+}
+
+func testSnapshot() Snapshot {
+	return Snapshot{Entries: []Entry{
+		{ct("registry", "", "", "", "running", ""), usage(1, 50)},
+		{ct("shop-web-1", "shop", "web", "1", "running", "healthy"), usage(60, 400)},
+		{ct("shop-web-2", "shop", "web", "2", "running", "unhealthy"), usage(40, 300)},
+		{ct("shop-db-1", "shop", "db", "1", "running", "healthy"), usage(20, 1200)},
+		{ct("mon-grafana-1", "mon", "grafana", "1", "running", ""), usage(5, 100)},
+		{ct("mon-job-1", "mon", "job", "1", "exited", ""), sample.Metrics{}},
+	}}
+}
+
+func names(rows []Row) string {
+	var out []string
+	for i := range rows {
+		out = append(out, strings.TrimSpace(Format(&rows[i], time.Time{}).Name))
+	}
+	return strings.Join(out, " | ")
+}
+
+func TestBuild(t *testing.T) {
+	tests := []struct {
+		name string
+		opts Options
+		want string
+	}{
+		{"by name, standalone last", Options{},
+			"▼ mon | ├ grafana | └ job | ▼ shop | ├ db | ├ web-1 | └ web-2 | ▼ (standalone) | └ registry"},
+		{"by cpu, groups by their sum", Options{Sort: SortCPU},
+			"▼ shop | ├ web-1 | ├ web-2 | └ db | ▼ mon | ├ grafana | └ job | ▼ (standalone) | └ registry"},
+		{"by mem reversed", Options{Sort: SortMem, Reverse: true},
+			"▼ mon | ├ job | └ grafana | ▼ shop | ├ web-2 | ├ web-1 | └ db | ▼ (standalone) | └ registry"},
+		{"collapsed", Options{Collapsed: map[string]bool{"shop": true}},
+			"▼ mon | ├ grafana | └ job | ▶ shop | ▼ (standalone) | └ registry"},
+		{"running only", Options{RunningOnly: true},
+			"▼ mon | └ grafana | ▼ shop | ├ db | ├ web-1 | └ web-2 | ▼ (standalone) | └ registry"},
+		{"filter by container", Options{Filter: "WEB"},
+			"▼ shop | ├ web-1 | └ web-2"},
+		{"filter by project", Options{Filter: "mon"},
+			"▼ mon | ├ grafana | └ job"},
+		{"filter by image", Options{Filter: "img/reg"},
+			"▼ (standalone) | └ registry"},
+		{"flat uses container names", Options{Flat: true, Sort: SortCPU},
+			"shop-web-1 | shop-web-2 | shop-db-1 | mon-grafana-1 | registry | mon-job-1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := names(Build(testSnapshot(), tt.opts)); got != tt.want {
+				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGroupRow(t *testing.T) {
+	rows := Build(testSnapshot(), Options{RunningOnly: true, Filter: "web"})
+	g := rows[0]
+	if g.Kind != RowGroup || g.Name != "shop" {
+		t.Fatalf("unexpected first row %+v", g)
+	}
+	// Counts and health describe the whole project, sums only what is shown.
+	if g.Running != 3 || g.Total != 3 || g.Health != "unhealthy" {
+		t.Errorf("counts/health: %d/%d %q", g.Running, g.Total, g.Health)
+	}
+	if g.Metrics.CPUPercent != 100 || g.Metrics.MemUsage != 700 || g.Metrics.Pids != 2 {
+		t.Errorf("sums: %+v", g.Metrics)
+	}
+	mon := Build(testSnapshot(), Options{Filter: "mon"})[0]
+	if mon.Running != 1 || mon.Total != 2 || mon.Health != "" {
+		t.Errorf("mon: %d/%d %q", mon.Running, mon.Total, mon.Health)
+	}
+}
+
+func TestFormat(t *testing.T) {
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	c := ct("shop-worker-1", "shop", "worker", "1", "running", "healthy")
+	c.StartedAt = now.Add(-3 * 24 * time.Hour)
+	c.RestartCount = 4
+	r := Row{Kind: RowContainer, Name: "worker", Depth: 1, Container: c, Metrics: sample.Metrics{
+		OK: true, HasRates: true, CPUPercent: 50, CPULimit: 0.5, Throttled: 7,
+		MemUsage: 768 << 20, MemLimit: 1 << 30, OOMKills: 2, Pids: 12, PidsLimit: 100,
+		NetOK: true, NetRx: 600 << 10, NetTx: 1500, DiskWrite: 4 << 20,
+	}}
+	got := Format(&r, now)
+	want := Cells{
+		Name: "  ├ worker", State: "up 3d ↻4", Health: "healthy",
+		CPU: "50%", CPULimit: "0.5", Mem: "768M", MemLimit: "1.0G",
+		Net: "600K/1.5K", Disk: "0/4.0M", Pids: "12/100",
+		CPUFrac: 1, MemFrac: 0.75, Throttled: true, OOM: true,
+	}
+	if got != want {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	cpuFlag, memFlag := got.Flags()
+	if s := LimitText(got.CPUFrac, got.CPULimit, cpuFlag); s != "100% of 0.5 T" {
+		t.Errorf("cpu limit text %q", s)
+	}
+	if s := LimitText(got.MemFrac, got.MemLimit, memFlag); s != "75% of 1.0G !" {
+		t.Errorf("mem limit text %q", s)
+	}
+
+	// First sample: no rates yet, absolute values only.
+	r.Metrics.HasRates = false
+	if got := Format(&r, now); got.CPU != "" || got.Net != "" || got.Mem != "768M" || got.CPUFrac != -1 {
+		t.Errorf("first sample: %+v", got)
+	}
+
+	// Host network: traffic is not the container's own.
+	c.NetworkMode = "host"
+	r.Metrics.HasRates, r.Metrics.NetOK = true, false
+	if got := Format(&r, now); got.Net != "host" {
+		t.Errorf("host network: %q", got.Net)
+	}
+
+	stopped := ct("job", "", "", "", "exited", "")
+	stopped.ExitCode = 137
+	got = Format(&Row{Kind: RowContainer, Name: "job", Container: stopped}, now)
+	if got.State != "exited (137)" || !got.Dim || got.CPU != "" || got.Mem != "" {
+		t.Errorf("stopped: %+v", got)
+	}
+}
+
+func TestBytes(t *testing.T) {
+	for v, want := range map[float64]string{
+		0: "0", 999: "999", 1000: "1.0K", 1536: "1.5K", 10 << 10: "10K",
+		999 << 10: "999K", 1 << 20: "1.0M", 1023 << 20: "1.0G", 1.5 * (1 << 30): "1.5G", 31 << 30: "31G",
+	} {
+		if got := Bytes(v); got != want {
+			t.Errorf("Bytes(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+func TestDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		-time.Second: "0s", 42 * time.Second: "42s", 17 * time.Minute: "17m",
+		5 * time.Hour: "5h", 47 * time.Hour: "47h", 12 * 24 * time.Hour: "12d",
+	} {
+		if got := Duration(d); got != want {
+			t.Errorf("Duration(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestLineWidth(t *testing.T) {
+	for _, total := range []int{80, 120, 200} {
+		w := NameWidth(total)
+		line := Header(w)
+		if n := len([]rune(line)); total >= MinWidth && n != total {
+			t.Errorf("width %d: header is %d cells", total, n)
+		}
+	}
+	if got := Pad("a-very-long-container-name", 10, false); got != "a-very-lo…" {
+		t.Errorf("truncate: %q", got)
+	}
+	if got := Pad("42", 5, true); got != "   42" {
+		t.Errorf("right align: %q", got)
+	}
+}
