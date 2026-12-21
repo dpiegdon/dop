@@ -1,132 +1,171 @@
 # dop
 
-A `top` for Docker containers, grouped by compose project.
-
-`dop` shows what each container uses and how close it is to its limits: CPU,
-memory, PIDs, disk and network rates, state and health. It is read-only: it
-never starts, stops or changes anything.
+A `top` for Docker containers, grouped by compose project. Read-only.
 
 ```
-dop  11 containers (10 running)   CPU 2.3 of 8 cores   MEM 6.1G/16G   sort: cpu↓
-NAME              STATE        HEALTH    CPU% CPU/LIMIT     MEM MEM/LIMIT     NET rx/tx  DISK r/w  PIDS
-▼ shop            5/5 up       healthy   171%              2.3G               1.3M/400K  12K/4.1M   105
-  ├ web-1         up 3d        healthy    61% ██░░░ 2      410M ██░░░ 1.0G    600K/170K       0/0    12
-  ├ worker        up 2m ↻3     healthy    50% █████ 0.5 T  120M               20K/5.0K        0/0 14/100
-  └ db            up 3d        healthy    18%              1.3G █████ 1.5G !  20K/5.0K   12K/4.1M    31
-▼ (standalone)    2/2 up       unhealthy   1%               95M                   0/0        0/0     9
+dop  [1 containers] 2 networks 3 volumes 4 images  11 containers (10 running)   CPU 3.1 of 8 cores   MEM 4.9G/16G  sort: cpu↓
+NAME                 STATE         HEALTH      CPU% CPU/LIMIT     HISTORY     MEM MEM/LIMIT       NET rx/tx    DISK r/w     PIDS
+▼ shop               5/5 up        healthy     256% T             ▅▆▇█▇▆▇█   2.3G !               1.9M/4.4M    1.2M/14M      150
+  ├ ▼ web ×2         2/2 up        healthy     120%               ▆▇█▇▆▇██   741M                 870K/3.4M    3.0K/27K       47
+  │   ├ web-2        up 3h         healthy      68% ██░░░ 2       ▇██▇▆▇██   393M ██░░░ 1.0G      420K/1.6M    1.0K/12K       24
+  │   └ web-1        up 3h         healthy      52% █░░░░ 2       ▆▇█▇▆▅▆▇   348M ██░░░ 1.0G      450K/1.8M    2.0K/15K       23
+  ├ db               up 2d         healthy      82%               ▅▆█▇▆▇██   1.4G █████ 1.5G !    900K/650K    1.2M/14M       36
+  └ worker           up 14s ↻8 ●                50% █████ 0.5 T   ████████   155M                   30K/25K       0/40K   61/100
+▼ (standalone)       2/2 up        unhealthy     2%               ▃▃▄▃▃▃▄▃    68M                 2.1K/1.1K    10K/5.0K       11
 ```
 
-## How it works
+## Requirements
 
-- Container metadata and lifecycle events come from the Docker API.
-- Metrics are read directly from the cgroup v2 tree and `/proc`, which is far
-  cheaper than the Docker stats API and also gives throttling counts, OOM
-  kills and per-process data.
-
-For the full picture `dop` therefore runs on the Docker host itself, on a
-system using cgroup v2, as a user who can read the Docker socket.
-
-When the cgroup tree of the daemon is not on this machine (a remote daemon
-via `tcp://`, rootless Docker, Docker Desktop), `dop` falls back to the Docker
-stats API by itself; the title then says `(stats API)`. That view is reduced:
-no host usage, no OOM counts, no bridge traffic, and the process list has no
-CPU or I/O rates. `-source cgroup` or `-source api` forces one or the other.
-TLS-protected `tcp://` daemons are not supported.
-
-## Build
+- Linux with cgroup v2, run on the Docker host, by a user who can read the
+  Docker socket.
+- Build: the Go version named in `go.mod`.
 
     go build ./cmd/dop
+
+## Data sources
+
+Metadata and events come from the Docker API. Metrics come from one of:
+
+| Source | Used when | Missing |
+|---|---|---|
+| `cgroup`: cgroup v2 tree and `/proc` | default | |
+| `api`: Docker stats API | `tcp://` host, or no container's cgroup is readable (rootless Docker, Docker Desktop) | host usage, OOM counts, bridge traffic; per process: CPU, I/O, in-container PID |
+
+`-source` forces one. With `api` the title shows `(stats API)`. `tcp://` is
+plain HTTP; TLS is not supported.
 
 ## Usage
 
     dop                      interactive
-    dop -b -n 1              print the container table once and exit
-    dop -b -n 1 -json        the same as JSON, one document per update
+    dop -b -n 1              print the container table once
+    dop -b -n 1 -json        the same as JSON
     dop -b -n 1 -c NAME      print the processes of one container
-    dop -s cpu -o            sort by CPU, running containers only
 
 | Flag | Meaning |
 |---|---|
-| `-d 2s` | delay between updates (default 1s) |
-| `-s KEY` | sort by `name`, `cpu`, `mem`, `net`, `disk` or `pids` |
+| `-host ADDR` | `unix://PATH` or `tcp://HOST:PORT`; default `$DOCKER_HOST`, then `unix:///var/run/docker.sock` |
+| `-source S` | `auto` (default), `cgroup` or `api` |
+| `-d DURATION` | delay between updates, at least `100ms` (default `1s`) |
+| `-s KEY` | sort containers by `name` (default), `cpu`, `mem`, `net`, `disk` or `pids` |
 | `-r` | reverse the sort order |
 | `-o` | only running containers |
 | `-f TEXT` | only containers whose name, project or image contains TEXT |
 | `-flat` | no grouping by compose project |
-| `-b` | batch mode: plain text to stdout |
-| `-n N` | batch mode: stop after N updates |
-| `-json` | batch mode: JSON instead of a table |
-| `-c NAME` | batch mode: process list of one container (name or ID prefix) |
-| `-host ADDR` | `unix://PATH` or `tcp://HOST:PORT` (default `$DOCKER_HOST` or `/var/run/docker.sock`) |
-| `-source S` | `auto` (default), `cgroup` or `api` |
+| `-b` | batch mode: plain text to stdout, first output after one delay |
+| `-n N` | batch: stop after N updates (default: run until interrupted) |
+| `-json` | batch: one JSON document per line; containers as a flat list, unknown values omitted |
+| `-c NAME` | batch: processes of one container, by name or ID prefix |
+| `-cgroup-root DIR`, `-proc-root DIR` | where cgroup v2 and proc are mounted (default `/sys/fs/cgroup`, `/proc`) |
 
-### Views
+## Keys
 
-`1` containers, `2` networks, `3` volumes, `4` images; `tab` cycles. Networks
-and volumes are grouped by compose project like containers.
-
-From any list, `i` (or `enter` where there is nothing else to open) shows the
-details of the row. Lines marked `→` in a detail pane are links: `enter`
-follows them, for example from a container to its network and on to the other
-containers attached to it; `esc` walks back.
-
-### Keys
+Everywhere:
 
 | Key | Action |
 |---|---|
-| `↑` `↓` `j` `k`, `PgUp` `PgDn`, `Home` `End` | move the cursor; it starts hidden, and `↑` from the first row or `esc` hides it again |
-| `enter` on a container | its processes |
-| `i` | details of the row; inside, `I` shows the raw inspect JSON and `e` reveals environment values |
-| `space` | fold or unfold the project or service under the cursor |
-| `<` `>` | change the sort column |
-| `r` | reverse the sort order |
-| `/` | filter; `enter` keeps it, `esc` clears it |
-| `t` | containers: project tree or flat list; processes: process tree |
-| `o` | toggle running containers only |
-| `e` | toggle the event pane |
-| `esc` | back |
-| `q` | quit |
+| `1` `2` `3` `4` | containers, networks, volumes, images |
+| `tab`, `shift+tab` | next, previous view |
+| `↓` `↑` or `j` `k`, `PgDn` `PgUp`, `End` `Home` or `G` `g` | move the cursor |
+| `/` | filter a list: `enter` keeps it, `esc` clears it |
+| `i` | details of the row; in the process view, of the container |
+| `e` | event pane on or off |
+| `esc`, `backspace`, `←`, `h` | back |
+| `q`, `ctrl+c` | quit |
 
-### Reading the container table
+The cursor starts hidden. `↓` shows it; `↑` on the first row hides it, as
+does `esc` in a top-level view.
 
-- **CPU%**: 100 is one full core.
-- **CPU/LIMIT, MEM/LIMIT**: usage against the container's own limit; empty
-  when no limit is set. `T` marks a container whose CPU was throttled since
-  the last update, `!` one that has had OOM kills.
-- **HISTORY**: CPU usage over the last few updates, scaled to its own peak.
-- **MEM**: memory without reclaimable page cache, as `docker stats` reports it.
-- **HEALTH**: the health check result, empty for containers without one. A
-  project row shows the worst health among its containers.
-- **NET**: `host` for containers on the host network, whose traffic cannot be
-  told apart from the host's.
-- **STATE**: `↻N` is the restart count; `●` marks a container that had an
-  event (start, die, health change, ...) in the last few seconds.
-- Project rows show sums of their visible containers. A service with several
-  replicas gets a row of its own, `web ×3`.
-- Columns that do not fit a narrow terminal are left out, least important
-  first.
+| View | Key | Action |
+|---|---|---|
+| containers | `enter`, `→`, `l` | processes of the container; on a group row: fold |
+| containers, networks, volumes | `space` | fold the project or service at the cursor |
+| containers, processes | `<` `>` or `,` `.` | previous, next sort column |
+| containers, processes | `r` | reverse the sort order |
+| containers | `t` | project tree or flat list |
+| containers | `o` | running containers only |
+| processes | `t` | process tree or flat list |
+| networks, volumes, images | `enter`, `→`, `l` | details of the row |
+| details | `enter`, `→`, `l` | follow the link at the cursor (lines marked `→`) |
+| details | `I` | raw inspect JSON |
+| container details | `e` | show or mask environment values |
 
-### Processes
+Filters are case-insensitive substrings: containers match on name, project
+and image; processes on command line, or exactly on PID; networks and
+volumes on name, driver and project; images on their tags.
 
-The process view lists the processes of one container from its cgroup:
-host PID, PID inside the container, numeric user ID, state, CPU, resident
-memory, threads, disk I/O rates and the command line. Disk I/O of processes
-owned by other users needs root; without it those columns stay empty.
+## Containers
 
-### Events
+Rows are compose projects, their services with more than one container
+(`web ×2`), and containers. Containers without a project are under
+`(standalone)`, last. Group rows sum their visible containers. Columns that
+do not fit the terminal are dropped, least important first.
 
-The event pane shows what the Docker daemon reported since `dop` started:
-containers starting, dying (with exit code), being killed, health changes,
-network connects, image pulls and so on, newest first.
+| Column | Content |
+|---|---|
+| STATE | `up` with uptime, `exited (code)`, or the Docker state; `↻N` restart count; `●` an event in the last 5 s. Groups: running/total |
+| HEALTH | health check result; empty without a health check. Groups: the worst of their containers |
+| CPU% | 100 = one core |
+| CPU/LIMIT | usage against the CPU limit in cores; `T`: throttled since the last update |
+| HISTORY | CPU% of the last 8 updates, scaled to their peak |
+| MEM | memory without inactive page cache, as `docker stats` |
+| MEM/LIMIT | usage against the memory limit; `!`: the container has had OOM kills |
+| NET rx/tx | bytes/s over all interfaces but `lo`; `host` in host network mode |
+| DISK r/w | bytes/s read and written |
+| PIDS | tasks, with the limit if one is set |
+
+Limit bars are green, yellow from 70 % and red from 90 %. Limit columns are
+empty when no limit is set.
+
+## Processes
+
+Processes in the container's cgroup, including nested cgroups.
+
+| Column | Content |
+|---|---|
+| PID, NSPID | PID on the host and inside the container |
+| UID | effective user ID, numeric |
+| S | process state |
+| CPU% | 100 = one core |
+| RSS | resident memory |
+| THR | threads |
+| READ/s, WRITE/s | storage I/O; empty where `/proc/PID/io` is not readable (other users' processes without root) |
+| COMMAND | command line; `[name]` for kernel threads and zombies |
+
+Sort columns: `cpu` (default), `mem`, `pid`, `io`, `name`.
+
+## Networks, volumes, images
+
+Networks and volumes are grouped by compose project.
+
+| View | Column | Content |
+|---|---|---|
+| networks | CTRS | attached containers |
+| networks | TRAFFIC rx/tx | bytes/s on the host bridge interface (`br-<id>`, `docker0`); bridge networks only |
+| volumes | SIZE | computed by the daemon when the view is opened, at most once a minute; `…` until known |
+| volumes | USED BY, STATUS | containers mounting it; `unused` |
+| images | CTRS | containers running this image |
+| images | STATUS | `dangling`: untagged; `unused`; `N outdated`: containers created from this tag that run an older image |
+
+## Details
+
+Details of a container, network, volume or image, updated live. Links lead
+to related objects: a container's image, volumes and networks; a network's,
+volume's or image's containers. Environment values are masked until `e`;
+the raw JSON is not masked.
+
+## Events
+
+Docker events since `dop` started, newest first, at most 500: container
+start, die (with exit code), kill (with signal), OOM, health changes;
+network connects and disconnects; volume and image changes.
 
 ## Development
 
-Tasks are tracked in the repository with [gittoc](https://github.com/dpiegdon/gittoc):
-`git toc list`.
+Tasks are tracked with [gittoc](https://github.com/dpiegdon/gittoc): `git toc list`.
 
     go vet ./... && go test ./...
 
-Docker is not needed for development. `cmd/dopfake` serves a fake daemon and
-maintains a fake cgroup and proc tree with a small changing scenario:
+`cmd/dopfake` serves a fake Docker daemon with a fake cgroup and proc tree,
+for development without Docker:
 
-    go run ./cmd/dopfake /tmp/dopfake      # prints the dop command line to use
+    go run ./cmd/dopfake DIR      # prints the dop command line to use

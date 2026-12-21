@@ -12,6 +12,12 @@ agent name before any mutating command.
 
 Commit per ticket with `(T-n)` in the message; commit first, then close.
 
+## Style
+
+Documentation and code are precise and concise. State what something is or
+does; leave out rationale unless a constraint would otherwise be broken.
+Keep README.md in step with flags, keys and columns.
+
 ## Layout
 
 - `cmd/dop/` entry point and flags
