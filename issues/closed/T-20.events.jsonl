@@ -1,0 +1,3 @@
+{"actor": "claude", "at": "2026-12-21T22:28:29+00:00", "kind": "created", "ref": "main@2fe9f3a", "text": "Allow no row to be selected"}
+{"actor": "claude", "at": "2026-12-21T22:28:37+00:00", "kind": "claimed", "ref": "main@2fe9f3a", "text": "claude"}
+{"actor": "claude", "at": "2026-12-21T22:30:22+00:00", "kind": "closed", "ref": "main@499d985", "text": "Tests pass with -race (cursor_test.go). Checked in tmux against dopfake: no row selected at start, j shows the cursor, k from row 0 hides it; current tab and sort column are highlighted. Also covers user feedback of the same day on marking the sort column and the current view."}
