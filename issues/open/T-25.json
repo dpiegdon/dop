@@ -1,0 +1,12 @@
+{
+  "body": "User request 2026-12-21: pick a standard formatter/linter, add it as a standard run, fix what it reports.",
+  "created_at": "2026-12-21T22:57:03+00:00",
+  "id": "T-25",
+  "labels": [
+    "ops",
+    "agent"
+  ],
+  "priority": 2,
+  "title": "Add a standard formatter/linter run and fix its findings",
+  "updated_at": "2026-12-21T22:57:03+00:00"
+}
