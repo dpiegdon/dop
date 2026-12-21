@@ -1,3 +1,4 @@
 {"actor": "claude", "at": "2026-12-21T21:51:12+00:00", "kind": "created", "ref": "main@e567fc9", "text": "Dev fake daemon and cgroup tree for testing without Docker"}
 {"actor": "claude", "at": "2026-12-21T21:51:12+00:00", "kind": "dependency", "ref": "main@e567fc9", "text": "T-2 T-3"}
 {"actor": "claude", "at": "2026-12-21T22:06:45+00:00", "kind": "claimed", "ref": "main@4edf976", "text": "claude"}
+{"actor": "claude", "at": "2026-12-21T22:06:45+00:00", "kind": "closed", "ref": "main@372faa2", "text": "Built and run; dop in batch and TUI mode shows its 11-container scenario including the worker die/restart cycle. Raw cpu.stat rates match what dop displays."}
