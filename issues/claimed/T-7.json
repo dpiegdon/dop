@@ -10,7 +10,8 @@
     "ux",
     "agent"
   ],
+  "owner": "claude",
   "priority": 3,
   "title": "Activity: sparklines and event pane",
-  "updated_at": "2026-12-21T21:51:13+00:00"
+  "updated_at": "2026-12-21T22:23:20+00:00"
 }
