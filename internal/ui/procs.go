@@ -132,6 +132,18 @@ func (s *procs) title(m *Model) string {
 	return t
 }
 
+func (s *procs) sortColumn() ([]table.Col, string, string) {
+	title := [...]string{
+		table.ProcCPU: "CPU%", table.ProcMem: "RSS", table.ProcPID: "PID",
+		table.ProcIO: "WRITE/s", table.ProcName: "COMMAND",
+	}[s.opts.Sort]
+	arrow := "↓"
+	if (s.opts.Sort == table.ProcPID || s.opts.Sort == table.ProcName) != s.opts.Reverse {
+		arrow = "↑"
+	}
+	return s.cols, title, arrow
+}
+
 func (s *procs) header(*Model) string {
 	if s.notice != "" {
 		return ""
@@ -149,7 +161,7 @@ func (s *procs) lines(m *Model, height int) []string {
 	}
 	var out []string
 	for i := s.list.offset; i < len(s.rows) && len(out) < height; i++ {
-		out = append(out, m.row(s.cols, s.rows[i].Grid(), table.Plain, i == s.list.cursor))
+		out = append(out, m.row(s.cols, s.rows[i].Grid(), table.Plain, s.list.is(i)))
 	}
 	return out
 }

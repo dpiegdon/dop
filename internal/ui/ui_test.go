@@ -42,8 +42,20 @@ func send(m Model, msgs ...tea.Msg) Model {
 
 func key(s string) tea.Msg {
 	switch s {
+	case "up":
+		return tea.KeyMsg{Type: tea.KeyUp}
 	case "down":
 		return tea.KeyMsg{Type: tea.KeyDown}
+	case "right":
+		return tea.KeyMsg{Type: tea.KeyRight}
+	case "pgup":
+		return tea.KeyMsg{Type: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyMsg{Type: tea.KeyPgDown}
+	case "home":
+		return tea.KeyMsg{Type: tea.KeyHome}
+	case "end":
+		return tea.KeyMsg{Type: tea.KeyEnd}
 	case "enter":
 		return tea.KeyMsg{Type: tea.KeyEnter}
 	case "esc":
@@ -82,7 +94,7 @@ func TestViewShowsTable(t *testing.T) {
 
 func TestCursorFollowsRowAcrossResort(t *testing.T) {
 	m := send(New(table.Options{Sort: table.SortCPU}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
-	m = send(m, key("down")) // onto shop-a, the busiest
+	m = send(m, key("down"), key("down")) // onto shop-a, the busiest
 	if got := cs(m).rows[cs(m).list.cursor].Name; got != "a" {
 		t.Fatalf("cursor on %q, want a", got)
 	}
@@ -95,7 +107,7 @@ func TestCursorFollowsRowAcrossResort(t *testing.T) {
 func TestKeys(t *testing.T) {
 	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
 
-	m = send(m, key("down"), key(" ")) // fold from a container row
+	m = send(m, key("down"), key("down"), key(" ")) // fold from a container row
 	if got := rowNames(m); got != "shop,(standalone),solo" {
 		t.Errorf("after fold: %s", got)
 	}
@@ -144,7 +156,7 @@ func TestQuit(t *testing.T) {
 func TestScrolling(t *testing.T) {
 	// Height 5 leaves two table rows.
 	m := send(New(table.Options{Flat: true}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 5}, snapshot(60, 30))
-	m = send(m, key("down"), key("down"))
+	m = send(m, key("down"), key("down"), key("down"))
 	if cs(m).list.cursor != 2 || cs(m).list.offset != 1 {
 		t.Errorf("cursor %d offset %d, want 2 and 1", cs(m).list.cursor, cs(m).list.offset)
 	}
@@ -188,7 +200,7 @@ func TestCursorStaysOnTopUntilMoved(t *testing.T) {
 
 func TestCoalescedKeys(t *testing.T) {
 	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
-	m = send(m, key("jj")) // two keys delivered as one message
+	m = send(m, key("jjj")) // three keys delivered as one message
 	if cs(m).list.cursor != 2 {
 		t.Errorf("cursor %d, want 2", cs(m).list.cursor)
 	}

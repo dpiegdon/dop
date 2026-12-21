@@ -56,16 +56,32 @@ type messageHandler interface {
 	message(m *Model, msg tea.Msg)
 }
 
+// deselecter is implemented by lists whose cursor esc hides when there is
+// nothing to go back to.
+type deselecter interface {
+	deselect(m *Model)
+}
+
+// sorted is implemented by screens whose rows are ordered by one of their
+// columns, so that the header can mark it.
+type sorted interface {
+	// sortColumn returns the screen's fitted columns, the title of the
+	// one rows are ordered by, and "↑" or "↓" for the direction.
+	sortColumn() (cols []table.Col, title, arrow string)
+}
+
 // closer is implemented by screens that must clean up when popped.
 type closer interface {
 	close(m *Model)
 }
 
 var (
-	styleTitle    = lipgloss.NewStyle().Bold(true)
 	styleHeader   = lipgloss.NewStyle().Bold(true).Reverse(true)
 	styleSelected = lipgloss.NewStyle().Reverse(true)
-	styles        = map[table.Style]lipgloss.Style{
+	// styleActive marks what is currently chosen: the view in the title
+	// and the column rows are ordered by in the header.
+	styleActive = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
+	styles      = map[table.Style]lipgloss.Style{
 		table.Dim:  lipgloss.NewStyle().Faint(true),
 		table.Bold: lipgloss.NewStyle().Bold(true),
 		table.Good: lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
@@ -198,6 +214,9 @@ func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
 	case "q", "ctrl+c":
 		return tea.Quit
 	case "esc", "backspace", "left", "h":
+		if d, ok := top.(deselecter); ok && len(m.stack) == 0 && msg.Type == tea.KeyEsc {
+			d.deselect(m)
+		}
 		m.pop()
 	case "1", "2", "3", "4":
 		m.show(view(msg.Runes[0] - '1'))
@@ -242,14 +261,18 @@ func (m *Model) bodyHeight() int {
 func (m Model) View() string {
 	top := m.top()
 	var b strings.Builder
-	b.WriteString(styleTitle.Render(m.fit(top.title(&m))))
+	b.WriteString(m.titleLine(top.title(&m)))
 	b.WriteByte('\n')
 	if m.snap.Err != nil {
 		b.WriteString(styled(table.Bad, m.fit(fmt.Sprintf("docker: %v (retrying)", m.snap.Err))))
 		b.WriteByte('\n')
 	}
 	if h := top.header(&m); h != "" {
-		b.WriteString(styleHeader.Render(m.fit(h)))
+		if s, ok := top.(sorted); ok {
+			b.WriteString(m.sortedHeader(s.sortColumn()))
+		} else {
+			b.WriteString(styleHeader.Render(m.fit(h)))
+		}
 		b.WriteByte('\n')
 	}
 	body := m.bodyHeight()
@@ -268,6 +291,52 @@ func (m Model) View() string {
 	return b.String()
 }
 
+// titleLine renders a screen's title, setting the current view's tab apart.
+func (m *Model) titleLine(title string) string {
+	title = m.fit(title)
+	tab := m.tab(m.current, true)
+	before, after, found := strings.Cut(title, tab)
+	if !found {
+		return title
+	}
+	return before + styleActive.Render(tab) + after
+}
+
+// tab names a top-level list as it appears in titles. The current one is
+// bracketed, so that it also stands out without colour.
+func (m *Model) tab(v view, current bool) string {
+	if current {
+		return fmt.Sprintf("[%d %s]", v+1, viewNames[v])
+	}
+	return fmt.Sprintf("%d %s", v+1, viewNames[v])
+}
+
+// sortedHeader renders column titles with the sort column set apart by
+// colour and an arrow for the direction.
+func (m *Model) sortedHeader(cols []table.Col, title, arrow string) string {
+	var b strings.Builder
+	used := 0
+	for _, c := range cols {
+		if c.Width == 0 {
+			continue
+		}
+		if used > 0 {
+			b.WriteString(styleHeader.Render(" "))
+			used++
+		}
+		if c.Title == title {
+			b.WriteString(styleActive.Render(table.Pad(c.Title+arrow, c.Width, c.Right)))
+		} else {
+			b.WriteString(styleHeader.Render(table.Pad(c.Title, c.Width, c.Right)))
+		}
+		used += c.Width
+	}
+	if used < m.width {
+		b.WriteString(styleHeader.Render(strings.Repeat(" ", m.width-used)))
+	}
+	return b.String()
+}
+
 // fit cuts or pads a plain line to the screen width.
 func (m *Model) fit(s string) string { return table.Pad(s, m.width, false) }
 
@@ -280,23 +349,21 @@ func (m *Model) row(cols []table.Col, cells []table.Cell, base table.Style, sele
 	return table.Line(cols, cells, base, styled)
 }
 
-// tabs names the top-level lists with the current one marked, for titles.
+// tabs names the top-level lists, for titles.
 func (m *Model) tabs() string {
 	parts := make([]string, numViews)
 	for v := range numViews {
-		parts[v] = fmt.Sprintf("%d %s", v+1, viewNames[v])
-		if v == m.current {
-			parts[v] = "[" + parts[v] + "]"
-		}
+		parts[v] = m.tab(v, v == m.current)
 	}
 	return strings.Join(parts, " ")
 }
 
-// list is the cursor of a scrolling list. Once the user has moved it, it
-// follows a row by key, so it stays on the same item while rows are
-// re-sorted underneath it. Until then key is empty and the cursor stays on
-// the top row.
+// list is the cursor of a scrolling list. It starts out hidden, with no row
+// selected: moving down shows it on the first row, moving up from the first
+// row hides it again. While shown it follows a row by key, so it stays on the
+// same item while rows are re-sorted underneath it.
 type list struct {
+	shown  bool
 	key    string
 	cursor int
 	offset int
@@ -316,10 +383,9 @@ func (l *list) sync(keys []string, height int) {
 		}
 	}
 	if !found {
-		// The row under the cursor is gone, or the cursor is not
-		// following a row yet; stay at the same position.
+		// The row under the cursor is gone; stay at the same position.
 		l.cursor = min(l.cursor, max(len(keys)-1, 0))
-		if len(keys) > 0 && l.key != "" {
+		if len(keys) > 0 && l.shown {
 			l.key = keys[l.cursor]
 		}
 	}
@@ -332,25 +398,47 @@ func (l *list) sync(keys []string, height int) {
 	l.offset = max(min(l.offset, len(keys)-height), 0)
 }
 
-// move shifts the cursor by delta rows.
+// move shifts the cursor by delta rows. A hidden cursor counts as sitting
+// just above the first visible row, and moving up from the first row hides
+// it.
 func (l *list) move(delta int) {
 	if len(l.keys) == 0 {
 		return
 	}
-	l.cursor = min(max(l.cursor+delta, 0), len(l.keys)-1)
+	switch {
+	case !l.shown && delta <= 0:
+		return
+	case !l.shown:
+		l.shown = true
+		l.cursor = min(l.offset+delta-1, len(l.keys)-1)
+	case l.cursor == 0 && delta < 0:
+		l.hide()
+		return
+	default:
+		l.cursor = min(max(l.cursor+delta, 0), len(l.keys)-1)
+	}
 	l.key = l.keys[l.cursor]
 }
 
-// follow puts the cursor on the row with the given key at the next sync.
-func (l *list) follow(key string) { l.key = key }
-
-// selected returns the key under the cursor, or "".
-func (l *list) selected() string {
-	if l.cursor < len(l.keys) {
-		return l.keys[l.cursor]
-	}
-	return ""
+// hide removes the cursor and scrolls back to the top.
+func (l *list) hide() {
+	l.shown, l.key, l.cursor, l.offset = false, "", 0, 0
 }
+
+// is reports whether row i is under the cursor.
+func (l *list) is(i int) bool { return l.shown && i == l.cursor }
+
+// index returns the row under the cursor, or -1 when it is hidden or the
+// list is empty.
+func (l *list) index() int {
+	if !l.shown || l.cursor >= len(l.keys) {
+		return -1
+	}
+	return l.cursor
+}
+
+// follow puts the cursor on the row with the given key at the next sync.
+func (l *list) follow(key string) { l.shown, l.key = true, key }
 
 // navigate handles the movement keys shared by all lists.
 func (l *list) navigate(msg tea.KeyMsg, page int) bool {
@@ -364,7 +452,10 @@ func (l *list) navigate(msg tea.KeyMsg, page int) bool {
 	case "pgdown":
 		l.move(page)
 	case "home", "g":
-		l.move(-len(l.keys))
+		if l.shown {
+			l.cursor = 0
+			l.move(0)
+		}
 	case "end", "G":
 		l.move(len(l.keys))
 	default:

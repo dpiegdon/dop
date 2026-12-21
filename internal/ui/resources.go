@@ -100,8 +100,8 @@ func (s *resources) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 
 // current returns the row at the cursor, nil when the list is empty.
 func (s *resources) current() *table.ResourceRow {
-	if s.list.cursor < len(s.rows) {
-		return &s.rows[s.list.cursor]
+	if i := s.list.index(); i >= 0 {
+		return &s.rows[i]
 	}
 	return nil
 }
@@ -140,7 +140,12 @@ func (s *resources) help(*Model) string {
 func (s *resources) lines(m *Model, height int) []string {
 	var out []string
 	for i := s.list.offset; i < len(s.rows) && len(out) < height; i++ {
-		out = append(out, m.row(s.cols, s.rows[i].Cells, table.Plain, i == s.list.cursor))
+		out = append(out, m.row(s.cols, s.rows[i].Cells, table.Plain, s.list.is(i)))
 	}
 	return out
+}
+
+func (s *resources) deselect(m *Model) {
+	s.list.hide()
+	s.refresh(m)
 }

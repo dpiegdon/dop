@@ -129,8 +129,8 @@ func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 }
 
 func (s *containers) current() *table.Row {
-	if s.list.cursor < len(s.rows) {
-		return &s.rows[s.list.cursor]
+	if i := s.list.index(); i >= 0 {
+		return &s.rows[i]
 	}
 	return nil
 }
@@ -144,11 +144,24 @@ func (s *containers) fold() {
 	}
 }
 
-func (s *containers) title(m *Model) string {
-	order := "↓"
+// arrow is "↑" when rows ascend in the sort column, "↓" when they descend.
+func (s *containers) arrow() string {
 	if (s.opts.Sort == table.SortName) != s.opts.Reverse {
-		order = "↑"
+		return "↑"
 	}
+	return "↓"
+}
+
+func (s *containers) sortColumn() ([]table.Col, string, string) {
+	title := [...]string{
+		table.SortName: "NAME", table.SortCPU: "CPU%", table.SortMem: "MEM",
+		table.SortNet: "NET rx/tx", table.SortDisk: "DISK r/w", table.SortPids: "PIDS",
+	}[s.opts.Sort]
+	return s.cols, title, s.arrow()
+}
+
+func (s *containers) title(m *Model) string {
+	order := s.arrow()
 	t := fmt.Sprintf("dop  %s  %s  sort: %s%s", m.tabs(), batch.Summary(m.snap), s.opts.Sort, order)
 	if m.snap.Fallback {
 		t += "  (stats API)"
@@ -177,7 +190,12 @@ func (s *containers) lines(m *Model, height int) []string {
 		if m.recent(r) {
 			c.State = strings.TrimSpace(c.State) + " ●"
 		}
-		out = append(out, m.row(s.cols, c.Grid(true, s.historyOf(r)), base, i == s.list.cursor))
+		out = append(out, m.row(s.cols, c.Grid(true, s.historyOf(r)), base, s.list.is(i)))
 	}
 	return out
+}
+
+func (s *containers) deselect(m *Model) {
+	s.list.hide()
+	s.refresh(m)
 }

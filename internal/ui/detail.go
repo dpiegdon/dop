@@ -60,8 +60,8 @@ func (s *detail) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 	if !s.list.navigate(msg, m.bodyHeight()) {
 		switch msg.String() {
 		case "enter", "right", "l":
-			if s.list.cursor < len(s.rows) {
-				if to := s.rows[s.list.cursor]; to.id != "" {
+			if i := s.list.index(); i >= 0 {
+				if to := s.rows[i]; to.id != "" {
 					m.push(newDetail(string(to.kind), to.id))
 				}
 			}
@@ -113,7 +113,7 @@ func (s *detail) help(*Model) string {
 func (s *detail) lines(m *Model, height int) []string {
 	var out []string
 	for i := s.list.offset; i < len(s.rows) && len(out) < height; i++ {
-		out = append(out, m.row(s.cols, []table.Cell{s.rows[i].cell}, table.Plain, i == s.list.cursor))
+		out = append(out, m.row(s.cols, []table.Cell{s.rows[i].cell}, table.Plain, s.list.is(i)))
 	}
 	return out
 }
@@ -185,7 +185,7 @@ func (s *raw) lines(m *Model, height int) []string {
 	}
 	var out []string
 	for i := s.list.offset; i < len(s.text) && len(out) < height; i++ {
-		out = append(out, m.row(s.cols, []table.Cell{table.Text(s.text[i])}, base, i == s.list.cursor))
+		out = append(out, m.row(s.cols, []table.Cell{table.Text(s.text[i])}, base, s.list.is(i)))
 	}
 	return out
 }

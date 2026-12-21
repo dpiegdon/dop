@@ -74,7 +74,7 @@ containers attached to it; `esc` walks back.
 
 | Key | Action |
 |---|---|
-| `↑` `↓` `j` `k`, `PgUp` `PgDn`, `Home` `End` | move |
+| `↑` `↓` `j` `k`, `PgUp` `PgDn`, `Home` `End` | move the cursor; it starts hidden, and `↑` from the first row or `esc` hides it again |
 | `enter` on a container | its processes |
 | `i` | details of the row; inside, `I` shows the raw inspect JSON and `e` reveals environment values |
 | `space` | fold or unfold the project or service under the cursor |

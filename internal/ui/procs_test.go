@@ -32,7 +32,7 @@ func openProcs(t *testing.T, width int) (Model, *[]string) {
 	focus := &[]string{}
 	deps := Deps{SetFocus: func(id string) { *focus = append(*focus, id) }}
 	m := send(New(table.Options{Flat: true}, deps), tea.WindowSizeMsg{Width: width, Height: 12}, snapshot(60, 30))
-	m = send(m, key("down"), key("down"), key("enter"))
+	m = send(m, key("down"), key("down"), key("down"), key("enter"))
 	if _, ok := m.top().(*procs); !ok {
 		t.Fatalf("enter opened %T, want the process view", m.top())
 	}
@@ -65,7 +65,11 @@ func TestProcsOpenAndClose(t *testing.T) {
 }
 
 func TestProcsWithoutDeps(t *testing.T) {
-	m := send(New(table.Options{Flat: true}, Deps{}), snapshot(60, 30), key("enter"), key("esc"))
+	m := send(New(table.Options{Flat: true}, Deps{}), snapshot(60, 30), key("down"), key("enter"))
+	if len(m.stack) != 1 {
+		t.Fatalf("%d screens on the stack after enter, want 1", len(m.stack))
+	}
+	m = send(m, key("esc"))
 	if len(m.stack) != 0 {
 		t.Errorf("%d screens left on the stack", len(m.stack))
 	}
@@ -173,10 +177,10 @@ func TestProcsInspect(t *testing.T) {
 
 func TestProcsCursorFollowsProcess(t *testing.T) {
 	m, _ := openProcs(t, 140)
-	m = send(m, procSnapshot(30, 10), key("down")) // onto job
-	m = send(m, procSnapshot(10, 30))              // job overtakes web
-	if s := ps(m); s.list.cursor != 0 || s.list.selected() != "p:102" {
-		t.Errorf("cursor at %d on %s, want 0 on p:102", s.list.cursor, s.list.selected())
+	m = send(m, procSnapshot(30, 10), key("down"), key("down")) // onto job
+	m = send(m, procSnapshot(10, 30))                           // job overtakes web
+	if s := ps(m); s.list.cursor != 0 || s.list.key != "p:102" {
+		t.Errorf("cursor at %d on %s, want 0 on p:102", s.list.cursor, s.list.key)
 	}
 }
 

@@ -24,6 +24,9 @@ func moveTo(t *testing.T, m Model, kind docker.Kind, id string) Model {
 	t.Helper()
 	d := m.top().(*detail)
 	m = send(m, key("g"))
+	if d.list.index() < 0 {
+		m = send(m, key("down")) // shows the cursor on the first line
+	}
 	for range d.rows {
 		if r := d.rows[d.list.cursor]; r.kind == kind && r.id == id {
 			return m
@@ -114,7 +117,7 @@ func TestDetailGone(t *testing.T) {
 	} {
 		m := openDetail(Deps{}, tt.kind, tt.id)
 		title := strings.SplitN(m.View(), "\n", 2)[0]
-		m = send(m, SnapshotMsg{Time: resourceSnapshot().Time}, key("enter"))
+		m = send(m, SnapshotMsg{Time: resourceSnapshot().Time}, key("down"), key("enter"))
 		wantView(t, m, string(tt.kind)+" is gone")
 		if got := strings.SplitN(m.View(), "\n", 2)[0]; got != title {
 			t.Errorf("title changed from %q to %q", title, got)

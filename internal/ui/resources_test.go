@@ -127,10 +127,10 @@ func TestResourceLists(t *testing.T) {
 }
 
 func TestResourceFoldAndFilter(t *testing.T) {
-	m := openResources(Deps{}, 140, "2", "down", " ") // fold from a member
+	m := openResources(Deps{}, 140, "2", "down", "down", " ") // fold from a member
 	wantView(t, m, "▶ shop")
 	rejectView(t, m, "shop_front")
-	if got := m.top().(*resources).list.selected(); got != "g:shop" {
+	if got := m.top().(*resources).list.key; got != "g:shop" {
 		t.Errorf("cursor on %q after folding, want the group", got)
 	}
 	m = send(m, key("i")) // a group has no details
@@ -152,10 +152,10 @@ func TestResourceEnterOpensDetail(t *testing.T) {
 		keys []string
 		want string
 	}{
-		{[]string{"2", "down", "enter"}, "dop  network: shop_front"},
-		{[]string{"3", "down", "i"}, "dop  volume: shop_data"},
-		{[]string{"4", "enter"}, "dop  image: postgres:16"},
-		{[]string{"1", "down", "i"}, "dop  container: shop-db-1"},
+		{[]string{"2", "down", "down", "enter"}, "dop  network: shop_front"},
+		{[]string{"3", "down", "down", "i"}, "dop  volume: shop_data"},
+		{[]string{"4", "down", "enter"}, "dop  image: postgres:16"},
+		{[]string{"1", "down", "down", "i"}, "dop  container: shop-db-1"},
 	} {
 		m := openResources(Deps{}, 140, tt.keys...)
 		wantView(t, m, tt.want)
@@ -169,8 +169,8 @@ func TestResourceViewsNarrowAndQuit(t *testing.T) {
 	deps := Deps{InspectRaw: func(string, string) ([]byte, error) { return nil, nil }}
 	for _, keys := range [][]string{
 		{"2"}, {"3"}, {"4"},
-		{"1", "down", "i"}, {"1", "down", "down", "i"}, {"2", "down", "i"}, {"3", "down", "i"},
-		{"4", "i"}, {"4", "down", "i"}, {"4", "i", "I"},
+		{"1", "down", "down", "i"}, {"1", "down", "down", "down", "i"}, {"2", "down", "down", "i"}, {"3", "down", "down", "i"},
+		{"4", "down", "i"}, {"4", "down", "down", "i"}, {"4", "down", "i", "I"},
 	} {
 		m := openResources(deps, 60, keys...)
 		for i, line := range strings.Split(stripANSI(m.View()), "\n") {
