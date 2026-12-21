@@ -1,0 +1,12 @@
+{
+  "body": "Deferred from T-7: l on a container follows its logs (GET /containers/ID/logs, multiplexed stream format).",
+  "created_at": "2026-12-21T22:26:00+00:00",
+  "id": "T-18",
+  "labels": [
+    "feature",
+    "agent"
+  ],
+  "priority": 4,
+  "title": "Log tailing for a container",
+  "updated_at": "2026-12-21T22:26:00+00:00"
+}
