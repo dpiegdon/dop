@@ -1,0 +1,543 @@
+package ui
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-runewidth"
+
+	"github.com/dpiegdon/dop/internal/docker"
+	"github.com/dpiegdon/dop/internal/table"
+)
+
+// detail shows everything known about one object, with links to the objects
+// it is related to.
+type detail struct {
+	kind docker.Kind
+	id   string // volume name for volumes
+
+	name    string // last known, kept when the object goes away
+	showEnv bool
+	rows    []detailLine
+	cols    []table.Col
+	list    list
+}
+
+func newDetail(kind, id string) screen {
+	s := &detail{kind: docker.Kind(kind), id: id, name: id}
+	if s.kind != docker.KindVolume {
+		s.name = table.ShortID(id)
+	}
+	return s
+}
+
+func (s *detail) refresh(m *Model) {
+	name, rows := detailLines(&m.snap, s.kind, s.id, s.showEnv)
+	if rows == nil {
+		rows = []detailLine{{key: "gone", cell: table.Text(string(s.kind) + " is gone")}}
+	} else {
+		s.name = name
+	}
+	s.rows = rows
+	s.cols = lineCols(m.width)
+	keys := make([]string, len(rows))
+	for i := range rows {
+		keys[i] = rows[i].key
+	}
+	s.list.sync(keys, m.bodyHeight())
+}
+
+func (s *detail) capturing() bool { return false }
+
+func (s *detail) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
+	if !s.list.navigate(msg, m.bodyHeight()) {
+		switch msg.String() {
+		case "enter", "right", "l":
+			if s.list.cursor < len(s.rows) {
+				if to := s.rows[s.list.cursor]; to.id != "" {
+					m.push(newDetail(string(to.kind), to.id))
+				}
+			}
+			return true, nil
+		case "I":
+			return true, s.inspectRaw(m)
+		case "e":
+			if s.kind != docker.KindContainer {
+				return false, nil
+			}
+			s.showEnv = !s.showEnv
+		default:
+			return false, nil
+		}
+	}
+	s.refresh(m)
+	return true, nil
+}
+
+// inspectRaw opens the raw view and returns the command that fills it.
+func (s *detail) inspectRaw(m *Model) tea.Cmd {
+	inspect := m.deps.InspectRaw
+	if inspect == nil {
+		return nil
+	}
+	view := &raw{heading: s.title(m) + "  (raw)", text: []string{"loading…"}}
+	m.push(view)
+	kind, id := string(s.kind), s.id
+	return func() tea.Msg {
+		data, err := inspect(kind, id)
+		return rawMsg{view: view, data: data, err: err}
+	}
+}
+
+func (s *detail) title(*Model) string {
+	return fmt.Sprintf("dop  %s: %s", s.kind, table.Clean(s.name))
+}
+
+func (s *detail) header(*Model) string { return "" }
+
+func (s *detail) help(*Model) string {
+	h := "↑↓ move  enter follow link  I raw json  esc back  q quit"
+	if s.kind == docker.KindContainer {
+		h += "  e show env"
+	}
+	return h
+}
+
+func (s *detail) lines(m *Model, height int) []string {
+	var out []string
+	for i := s.list.offset; i < len(s.rows) && len(out) < height; i++ {
+		out = append(out, m.row(s.cols, []table.Cell{s.rows[i].cell}, table.Plain, i == s.list.cursor))
+	}
+	return out
+}
+
+// lineCols lays out free-form lines as a single column width cells wide.
+func lineCols(width int) []table.Col {
+	return table.Fit([]table.Col{{Width: 1, Flex: true}}, width)
+}
+
+// rawMsg carries the answer to the request made by one raw view.
+type rawMsg struct {
+	view *raw
+	data []byte
+	err  error
+}
+
+// raw shows an object's inspect document as the daemon sent it.
+type raw struct {
+	heading string
+	text    []string
+	failed  bool
+	cols    []table.Col
+	list    list
+}
+
+func (s *raw) message(m *Model, msg tea.Msg) {
+	res, ok := msg.(rawMsg)
+	if !ok || res.view != s {
+		return
+	}
+	text := strings.TrimRight(string(res.data), "\n")
+	if s.failed = res.err != nil; s.failed {
+		text = "error: " + res.err.Error()
+	}
+	s.text = strings.Split(text, "\n")
+	for i := range s.text {
+		s.text[i] = table.Clean(s.text[i])
+	}
+	s.refresh(m)
+}
+
+func (s *raw) refresh(m *Model) {
+	s.cols = lineCols(m.width)
+	keys := make([]string, len(s.text))
+	for i := range keys {
+		keys[i] = strconv.Itoa(i)
+	}
+	s.list.sync(keys, m.bodyHeight())
+}
+
+func (s *raw) capturing() bool { return false }
+
+func (s *raw) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
+	if !s.list.navigate(msg, m.bodyHeight()) {
+		return false, nil
+	}
+	s.refresh(m)
+	return true, nil
+}
+
+func (s *raw) title(*Model) string  { return s.heading }
+func (s *raw) header(*Model) string { return "" }
+func (s *raw) help(*Model) string   { return "↑↓ move  esc back  q quit" }
+
+func (s *raw) lines(m *Model, height int) []string {
+	base := table.Plain
+	if s.failed {
+		base = table.Bad
+	}
+	var out []string
+	for i := s.list.offset; i < len(s.text) && len(out) < height; i++ {
+		out = append(out, m.row(s.cols, []table.Cell{table.Text(s.text[i])}, base, i == s.list.cursor))
+	}
+	return out
+}
+
+// detailLine is one line of a detail pane; id is empty unless it is a link.
+type detailLine struct {
+	key  string // identifies the line across snapshots
+	cell table.Cell
+	kind docker.Kind
+	id   string
+}
+
+// detailLines describes an object of snap. It returns nil lines when there is
+// no such object.
+func detailLines(snap *table.Snapshot, kind docker.Kind, id string, showEnv bool) (name string, lines []detailLine) {
+	b := &detailBuilder{snap: snap, seen: map[string]int{}}
+	switch kind {
+	case docker.KindContainer:
+		for _, e := range snap.Entries {
+			if e.C.ID == id {
+				b.container(e.C, showEnv)
+				return e.C.Name, b.lines
+			}
+		}
+	case docker.KindNetwork:
+		for _, n := range snap.Networks {
+			if n.ID == id {
+				b.network(n)
+				return n.Name, b.lines
+			}
+		}
+	case docker.KindVolume:
+		for _, v := range snap.Volumes {
+			if v.Name == id {
+				b.volume(v)
+				return v.Name, b.lines
+			}
+		}
+	case docker.KindImage:
+		for _, img := range snap.Images {
+			if img.ID == id {
+				b.image(img)
+				return imageName(img), b.lines
+			}
+		}
+	}
+	return "", nil
+}
+
+// detailBuilder collects the lines of a detail pane.
+type detailBuilder struct {
+	snap    *table.Snapshot
+	section string
+	start   int // number of lines when the section began
+	seen    map[string]int
+	lines   []detailLine
+}
+
+// add appends a line. ident names it within its section; lines of the same
+// name are told apart by their order.
+func (b *detailBuilder) add(ident string, line detailLine) {
+	key := b.section + "\x00" + ident
+	line.key = fmt.Sprintf("%s\x00%d", key, b.seen[key])
+	b.seen[key]++
+	for i := range line.cell {
+		line.cell[i].Text = table.Clean(line.cell[i].Text)
+	}
+	b.lines = append(b.lines, line)
+}
+
+func (b *detailBuilder) begin(section string) {
+	b.section = section
+	b.add("", detailLine{cell: table.Styled(section, table.Bold)})
+	b.start = len(b.lines)
+}
+
+// end closes a section, saying so if nothing was added to it.
+func (b *detailBuilder) end() {
+	if len(b.lines) == b.start {
+		b.add("none", detailLine{cell: table.Styled("  none", table.Dim)})
+	}
+}
+
+// row adds a labelled value.
+func (b *detailBuilder) row(label string, value ...table.Span) {
+	b.add(label, detailLine{cell: append(table.Text("  "+padLabel(label)), value...)})
+}
+
+// text adds a line without a label.
+func (b *detailBuilder) text(ident, s string) {
+	b.add(ident, detailLine{cell: table.Text("  " + s)})
+}
+
+// link adds a labelled value leading to another object.
+func (b *detailBuilder) link(kind docker.Kind, id, label, value string, more ...table.Span) {
+	if id == "" {
+		b.row(label, append(table.Text(value), more...)...)
+		return
+	}
+	cell := append(table.Styled("→ "+padLabel(label)+value, table.Bold), more...)
+	b.add(string(kind)+":"+id, detailLine{cell: cell, kind: kind, id: id})
+}
+
+func padLabel(label string) string {
+	return label + strings.Repeat(" ", max(13-runewidth.StringWidth(label), 2))
+}
+
+func plain(s string) table.Span { return table.Span{Text: s} }
+
+var healthStyles = map[string]table.Style{
+	"healthy":   table.Good,
+	"starting":  table.Warn,
+	"unhealthy": table.Bad,
+}
+
+func (b *detailBuilder) container(c *docker.Container, showEnv bool) {
+	b.row("name", plain(c.Name))
+	b.row("id", plain(table.ShortID(c.ID)))
+	var note []table.Span
+	if slices.ContainsFunc(b.snap.Images, func(img *docker.Image) bool { return table.Outdated(c, img) }) {
+		note = []table.Span{{Text: "  (newer image available locally)", Style: table.Warn}}
+	}
+	b.link(docker.KindImage, c.ImageID, "image", c.Image, note...)
+	b.row("command", plain(c.Command))
+	state := []table.Span{plain(c.State)}
+	if c.Health != "" {
+		state = append(state, plain(", "), table.Span{Text: c.Health, Style: healthStyles[c.Health]})
+	}
+	if !c.Running() && c.State != "created" {
+		state = append(state, plain(fmt.Sprintf(", exit code %d", c.ExitCode)))
+	}
+	b.row("state", state...)
+	b.row("restarts", plain(fmt.Sprintf("%d, policy %s", c.RestartCount, cmp.Or(c.RestartPolicy, "no"))))
+	b.row("started", plain(b.when(c.StartedAt, "never")))
+	if c.Project() != "" {
+		b.row("project", plain(c.Project()))
+	}
+	if c.Service() != "" {
+		b.row("service", plain(c.Service()))
+	}
+	b.row("limits", plain(limits(c)))
+
+	b.begin("Ports")
+	for _, p := range c.Ports {
+		b.text("port", portText(p))
+	}
+	b.end()
+
+	b.begin("Mounts")
+	for _, mount := range c.Mounts {
+		volume, source := "", mount.Source
+		if mount.Type == "volume" {
+			volume, source = mount.Name, cmp.Or(mount.Name, mount.Source)
+		}
+		b.link(docker.KindVolume, volume, mount.Type, strings.TrimSpace(source+" → "+mountTarget(mount)))
+	}
+	b.end()
+
+	b.begin("Networks")
+	for _, ep := range c.Networks {
+		b.link(docker.KindNetwork, ep.NetworkID, ep.NetworkName, endpointText(ep))
+	}
+	b.end()
+
+	b.labels(c.Labels)
+
+	b.begin("Environment")
+	for _, env := range slices.Sorted(slices.Values(c.Env)) {
+		name, _, hasValue := strings.Cut(env, "=")
+		if hasValue && !showEnv {
+			env = name + "=••••••"
+		}
+		b.text(name, env)
+	}
+	b.end()
+}
+
+func (b *detailBuilder) network(n *docker.Network) {
+	b.row("name", plain(n.Name))
+	b.row("id", plain(table.ShortID(n.ID)))
+	b.row("driver", plain(n.Driver))
+	b.row("scope", plain(n.Scope))
+	internal := "no"
+	if n.Internal {
+		internal = "yes"
+	}
+	b.row("internal", plain(internal))
+	for _, sub := range n.Subnets {
+		s := sub.CIDR
+		if sub.Gateway != "" {
+			s += ", gateway " + sub.Gateway
+		}
+		b.row("subnet", plain(s))
+	}
+	b.row("created", plain(b.when(n.Created, "unknown")))
+	ifname := table.NetworkInterface(n)
+	if r, ok := b.snap.IfRates[ifname]; ok {
+		b.row("traffic", plain(fmt.Sprintf("rx %s/s, tx %s/s on %s", table.Bytes(r.Rx), table.Bytes(r.Tx), ifname)))
+	}
+
+	b.begin("Containers")
+	for _, c := range b.containers() {
+		for _, ep := range c.Networks {
+			if ep.NetworkID != n.ID {
+				continue
+			}
+			text := endpointText(ep)
+			for _, p := range c.Ports {
+				if p.HostPort != 0 {
+					text += "  " + portText(p)
+				}
+			}
+			b.link(docker.KindContainer, c.ID, c.Name, strings.TrimSpace(text))
+		}
+	}
+	b.end()
+
+	b.labels(n.Labels)
+}
+
+func (b *detailBuilder) volume(v *docker.Volume) {
+	b.row("name", plain(v.Name))
+	b.row("driver", plain(v.Driver))
+	b.row("scope", plain(v.Scope))
+	b.row("mountpoint", plain(v.Mountpoint))
+	size := "not computed yet"
+	if v.Size >= 0 {
+		size = table.Bytes(float64(v.Size))
+	}
+	b.row("size", plain(size))
+	b.row("created", plain(b.when(v.Created, "unknown")))
+
+	b.begin("Used by")
+	for _, c := range b.containers() {
+		for _, mount := range c.Mounts {
+			if mount.Type == "volume" && mount.Name == v.Name {
+				b.link(docker.KindContainer, c.ID, c.Name, mountTarget(mount))
+			}
+		}
+	}
+	b.end()
+
+	b.labels(v.Labels)
+}
+
+func (b *detailBuilder) image(img *docker.Image) {
+	b.row("id", plain(table.ShortID(img.ID)))
+	for _, tag := range img.Tags {
+		b.row("tag", plain(tag))
+	}
+	if img.Dangling() {
+		b.row("tag", table.Span{Text: "none (dangling)", Style: table.Dim})
+	}
+	b.row("size", plain(table.Bytes(float64(img.Size))))
+	b.row("created", plain(b.when(img.Created, "unknown")))
+
+	var outdated []*docker.Container
+	b.begin("Containers")
+	for _, c := range b.containers() {
+		if c.ImageID == img.ID {
+			b.link(docker.KindContainer, c.ID, c.Name, c.State)
+		} else if table.Outdated(c, img) {
+			outdated = append(outdated, c)
+		}
+	}
+	b.end()
+
+	if len(outdated) > 0 {
+		b.begin("Running an older image than this tag")
+		for _, c := range outdated {
+			b.link(docker.KindContainer, c.ID, c.Name, c.State,
+				table.Span{Text: "  " + c.Image + " was " + table.ShortID(c.ImageID), Style: table.Warn})
+		}
+		b.end()
+	}
+}
+
+func (b *detailBuilder) labels(labels map[string]string) {
+	b.begin("Labels")
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		b.text(k, k+"="+labels[k])
+	}
+	b.end()
+}
+
+// containers returns the snapshot's containers sorted by name.
+func (b *detailBuilder) containers() []*docker.Container {
+	out := make([]*docker.Container, len(b.snap.Entries))
+	for i, e := range b.snap.Entries {
+		out[i] = e.C
+	}
+	slices.SortFunc(out, func(a, b *docker.Container) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+// when formats a time with its age; unset is the text for a zero time.
+func (b *detailBuilder) when(t time.Time, unset string) string {
+	// The daemon reports some missing times as the Unix epoch.
+	if t.Unix() <= 0 {
+		return unset
+	}
+	return fmt.Sprintf("%s ago (%s)", table.Duration(b.snap.Time.Sub(t)), t.Local().Format("2006-01-02 15:04:05"))
+}
+
+func imageName(img *docker.Image) string {
+	if img.Dangling() {
+		return table.ShortID(img.ID)
+	}
+	return img.Tags[0]
+}
+
+func limits(c *docker.Container) string {
+	cpu, mem, pids := "none", "none", "none"
+	if c.CPULimit > 0 {
+		cpu = strconv.FormatFloat(c.CPULimit, 'f', -1, 64) + " cores"
+	}
+	if c.MemLimit > 0 {
+		mem = table.Bytes(float64(c.MemLimit))
+	}
+	if c.PidsLimit > 0 {
+		pids = strconv.FormatInt(c.PidsLimit, 10)
+	}
+	return fmt.Sprintf("cpu %s, memory %s, pids %s", cpu, mem, pids)
+}
+
+func portText(p docker.Port) string {
+	port := fmt.Sprintf("%d/%s", p.ContainerPort, p.Proto)
+	if p.HostPort == 0 {
+		return port + " (not published)"
+	}
+	return net.JoinHostPort(p.HostIP, strconv.Itoa(p.HostPort)) + " → " + port
+}
+
+// mountTarget describes where and how something is mounted.
+func mountTarget(m docker.Mount) string {
+	if m.RW {
+		return m.Destination + "  rw"
+	}
+	return m.Destination + "  ro"
+}
+
+func endpointText(ep docker.Endpoint) string {
+	var parts []string
+	for _, s := range []string{ep.IPv4, ep.IPv6, ep.MAC} {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	if len(ep.Aliases) > 0 {
+		parts = append(parts, "aliases "+strings.Join(ep.Aliases, ", "))
+	}
+	return strings.Join(parts, "  ")
+}

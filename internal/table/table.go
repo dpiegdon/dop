@@ -4,6 +4,7 @@
 package table
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -24,6 +25,23 @@ type Snapshot struct {
 	Host    sample.Host
 	Entries []Entry
 	Err     error // current daemon connection problem, if any
+
+	// Processes of the focused container, when there is one.
+	ProcsFor string // container ID
+	Procs    []sample.Process
+	ProcsOK  bool // false when the process list could not be read
+
+	Networks []*docker.Network
+	Volumes  []*docker.Volume
+	Images   []*docker.Image
+	// Log holds the most recent daemon events, oldest first.
+	Log []docker.LogEntry
+	// IfRates is the traffic of the host's network interfaces by name;
+	// nil when it is not known.
+	IfRates map[string]sample.IfRate
+	// Fallback is set when metrics come from the Docker stats API
+	// because the daemon's cgroup tree is not readable here.
+	Fallback bool
 }
 
 // SortKey selects the column rows are ordered by.
@@ -89,11 +107,14 @@ type Row struct {
 	Kind RowKind
 	// Key identifies the row across snapshots: "g:<group key>" or
 	// "c:<container ID>".
-	Key   string
-	Group string // group key this row is or belongs to
-	Name  string // display name without tree decoration
-	Depth int    // 0 for groups and flat rows, 1 for containers in a group
-	Last  bool   // last container of its group
+	Key string
+	// Group is the key of the group this row is, or for a container the
+	// innermost group it belongs to: what folding at this row toggles.
+	Group      string
+	Name       string // display name without tree decoration
+	Depth      int    // 0 for projects and flat rows, 1 and 2 below them
+	Last       bool   // last among its siblings
+	ParentLast bool   // depth 2 only: the parent is the last of its siblings
 
 	Container *docker.Container // nil for group rows
 	Metrics   sample.Metrics    // summed for group rows; limits are zero there
@@ -104,62 +125,35 @@ type Row struct {
 	// Health is the worst health among the group's containers:
 	// unhealthy, then starting, then healthy; "" when none has a health check.
 	Health string
+	// Members are the IDs of the group's visible containers.
+	Members []string
 }
+
+// node is a row with the rows below it.
+type node struct {
+	row      Row
+	children []*node
+}
+
+func (n *node) count(c *docker.Container) {
+	n.row.Total++
+	if c.Running() {
+		n.row.Running++
+	}
+	n.row.Health = worseHealth(n.row.Health, c.Health)
+}
+
+func (n *node) include(e *Entry) {
+	n.row.Members = append(n.row.Members, e.C.ID)
+	add(&n.row.Metrics, e.M)
+}
+
+// ServiceKey returns the group key of a service with several replicas.
+func ServiceKey(project, service string) string { return project + "\x00" + service }
 
 // Build returns the rows to display for snap under opts.
 func Build(snap Snapshot, opts Options) []Row {
 	filter := strings.ToLower(opts.Filter)
-	type group struct {
-		key     string
-		row     Row
-		members []Row
-	}
-	groups := map[string]*group{}
-	var order []*group
-
-	services := map[[2]string]int{}
-	for _, e := range snap.Entries {
-		services[[2]string{e.C.Project(), e.C.Service()}]++
-	}
-
-	for i := range snap.Entries {
-		e := &snap.Entries[i]
-		key := e.C.Project()
-		if key == "" {
-			key = StandaloneKey
-		}
-		g := groups[key]
-		if g == nil {
-			g = &group{key: key, row: Row{Kind: RowGroup, Key: "g:" + key, Group: key, Name: GroupName(key)}}
-			groups[key] = g
-			order = append(order, g)
-		}
-		// Group counts cover every container of the project, visible or not.
-		g.row.Total++
-		if e.C.Running() {
-			g.row.Running++
-		}
-		g.row.Health = worseHealth(g.row.Health, e.C.Health)
-		if opts.RunningOnly && !e.C.Running() {
-			continue
-		}
-		if filter != "" && !matches(e.C, filter) {
-			continue
-		}
-		name := e.C.Name
-		if !opts.Flat && e.C.Project() != "" && e.C.Service() != "" {
-			name = e.C.Service()
-			if n := e.C.Labels[docker.LabelNumber]; services[[2]string{e.C.Project(), e.C.Service()}] > 1 || (n != "" && n != "1") {
-				name += "-" + n
-			}
-		}
-		g.members = append(g.members, Row{
-			Kind: RowContainer, Key: "c:" + e.C.ID, Group: key, Name: name,
-			Container: e.C, Metrics: e.M,
-		})
-		add(&g.row.Metrics, e.M)
-	}
-
 	less := func(a, b *Row) bool {
 		if c := compare(a, b, opts.Sort); c != 0 {
 			return (c < 0) != opts.Reverse
@@ -167,41 +161,135 @@ func Build(snap Snapshot, opts Options) []Row {
 		return a.Name < b.Name
 	}
 
-	var rows []Row
-	if opts.Flat {
-		for _, g := range order {
-			rows = append(rows, g.members...)
+	projects := map[string]*node{}
+	services := map[string]*node{}
+	var order []*node
+	var flat []Row
+	for i := range snap.Entries {
+		e := &snap.Entries[i]
+		c := e.C
+		key := c.Project()
+		if key == "" {
+			key = StandaloneKey
 		}
-		sort.SliceStable(rows, func(i, j int) bool { return less(&rows[i], &rows[j]) })
-		return rows
+		p := projects[key]
+		if p == nil {
+			p = &node{row: Row{Kind: RowGroup, Key: "g:" + key, Group: key, Name: GroupName(key)}}
+			projects[key] = p
+			order = append(order, p)
+		}
+		// A service node is created for every compose service and
+		// dissolved below unless it shows more than one container.
+		var svc *node
+		if c.Project() != "" && c.Service() != "" {
+			skey := ServiceKey(c.Project(), c.Service())
+			svc = services[skey]
+			if svc == nil {
+				svc = &node{row: Row{Kind: RowGroup, Key: "g:" + skey, Group: skey, Name: c.Service(), Depth: 1}}
+				services[skey] = svc
+				p.children = append(p.children, svc)
+			}
+		}
+		// Group counts cover every container, visible or not.
+		p.count(c)
+		if svc != nil {
+			svc.count(c)
+		}
+		if opts.RunningOnly && !c.Running() {
+			continue
+		}
+		if filter != "" && !matches(c, filter) {
+			continue
+		}
+		leaf := &node{row: Row{Kind: RowContainer, Key: "c:" + c.ID, Group: key, Name: c.Name, Container: c, Metrics: e.M}}
+		if opts.Flat {
+			flat = append(flat, leaf.row)
+			continue
+		}
+		p.include(e)
+		if svc == nil {
+			leaf.row.Depth = 1
+			p.children = append(p.children, leaf)
+			continue
+		}
+		svc.include(e)
+		svc.children = append(svc.children, leaf)
+	}
+	if opts.Flat {
+		sort.SliceStable(flat, func(i, j int) bool { return less(&flat[i], &flat[j]) })
+		return flat
 	}
 
-	visible := order[:0]
-	for _, g := range order {
-		if len(g.members) > 0 {
-			visible = append(visible, g)
+	sortNodes := func(nodes []*node) {
+		sort.SliceStable(nodes, func(i, j int) bool { return less(&nodes[i].row, &nodes[j].row) })
+		for i, n := range nodes {
+			n.row.Last = i == len(nodes)-1
+		}
+	}
+	// Containers of a service go by the service name, numbered when the
+	// service has (or had) more than one.
+	rename := func(svc, leaf *node) {
+		c := leaf.row.Container
+		leaf.row.Name = c.Service()
+		if n := c.Labels[docker.LabelNumber]; n != "" && (svc.row.Total > 1 || n != "1") {
+			leaf.row.Name += "-" + n
+		}
+	}
+	var visible []*node
+	for _, p := range order {
+		children := p.children[:0]
+		for _, n := range p.children {
+			switch {
+			case n.row.Kind == RowContainer:
+				children = append(children, n)
+			case len(n.children) == 1:
+				// One visible container: show it in place of its service.
+				leaf := n.children[0]
+				rename(n, leaf)
+				leaf.row.Depth = 1
+				children = append(children, leaf)
+			case len(n.children) > 1:
+				n.row.Name = fmt.Sprintf("%s ×%d", n.row.Name, len(n.children))
+				for _, leaf := range n.children {
+					rename(n, leaf)
+					leaf.row.Depth = 2
+					leaf.row.Group = n.row.Group
+				}
+				children = append(children, n)
+			}
+		}
+		p.children = children
+		if len(children) > 0 {
+			visible = append(visible, p)
 		}
 	}
 	sort.SliceStable(visible, func(i, j int) bool {
 		// Standalone containers are not a project; keep them at the end
 		// wherever their sum would sort.
-		if si, sj := visible[i].key == StandaloneKey, visible[j].key == StandaloneKey; si != sj {
+		if si, sj := visible[i].row.Group == StandaloneKey, visible[j].row.Group == StandaloneKey; si != sj {
 			return sj
 		}
 		return less(&visible[i].row, &visible[j].row)
 	})
-	for _, g := range visible {
-		g.row.Collapsed = opts.Collapsed[g.key]
-		rows = append(rows, g.row)
-		if g.row.Collapsed {
-			continue
+
+	var rows []Row
+	var emit func(n *node, parentLast bool)
+	emit = func(n *node, parentLast bool) {
+		n.row.ParentLast = parentLast
+		if n.row.Kind == RowGroup {
+			n.row.Collapsed = opts.Collapsed[n.row.Group]
 		}
-		sort.SliceStable(g.members, func(i, j int) bool { return less(&g.members[i], &g.members[j]) })
-		for i := range g.members {
-			g.members[i].Depth = 1
-			g.members[i].Last = i == len(g.members)-1
+		rows = append(rows, n.row)
+		if n.row.Collapsed {
+			return
 		}
-		rows = append(rows, g.members...)
+		sortNodes(n.children)
+		for _, c := range n.children {
+			emit(c, n.row.Last)
+		}
+	}
+	for _, p := range visible {
+		emit(p, false)
 	}
 	return rows
 }

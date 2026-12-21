@@ -18,14 +18,20 @@ NAME              STATE        HEALTH    CPU% CPU/LIMIT     MEM MEM/LIMIT     NE
 
 ## How it works
 
-- Container metadata and lifecycle events come from the Docker API over the
-  local unix socket.
+- Container metadata and lifecycle events come from the Docker API.
 - Metrics are read directly from the cgroup v2 tree and `/proc`, which is far
-  cheaper than the Docker stats API and also gives throttling and OOM counts.
+  cheaper than the Docker stats API and also gives throttling counts, OOM
+  kills and per-process data.
 
-So `dop` must run on the Docker host itself, on a system using cgroup v2, as a
-user who can read the Docker socket. Remote daemons, rootless Docker and
-Docker Desktop are not supported yet.
+For the full picture `dop` therefore runs on the Docker host itself, on a
+system using cgroup v2, as a user who can read the Docker socket.
+
+When the cgroup tree of the daemon is not on this machine (a remote daemon
+via `tcp://`, rootless Docker, Docker Desktop), `dop` falls back to the Docker
+stats API by itself; the title then says `(stats API)`. That view is reduced:
+no host usage, no OOM counts, no bridge traffic, and the process list has no
+CPU or I/O rates. `-source cgroup` or `-source api` forces one or the other.
+TLS-protected `tcp://` daemons are not supported.
 
 ## Build
 
@@ -33,9 +39,11 @@ Docker Desktop are not supported yet.
 
 ## Usage
 
-    dop                 interactive
-    dop -b -n 1         print the table once and exit
-    dop -s cpu -o       sort by CPU, running containers only
+    dop                      interactive
+    dop -b -n 1              print the container table once and exit
+    dop -b -n 1 -json        the same as JSON, one document per update
+    dop -b -n 1 -c NAME      print the processes of one container
+    dop -s cpu -o            sort by CPU, running containers only
 
 | Flag | Meaning |
 |---|---|
@@ -47,34 +55,69 @@ Docker Desktop are not supported yet.
 | `-flat` | no grouping by compose project |
 | `-b` | batch mode: plain text to stdout |
 | `-n N` | batch mode: stop after N updates |
-| `-host unix://PATH` | Docker socket (default `$DOCKER_HOST` or `/var/run/docker.sock`) |
+| `-json` | batch mode: JSON instead of a table |
+| `-c NAME` | batch mode: process list of one container (name or ID prefix) |
+| `-host ADDR` | `unix://PATH` or `tcp://HOST:PORT` (default `$DOCKER_HOST` or `/var/run/docker.sock`) |
+| `-source S` | `auto` (default), `cgroup` or `api` |
+
+### Views
+
+`1` containers, `2` networks, `3` volumes, `4` images; `tab` cycles. Networks
+and volumes are grouped by compose project like containers.
+
+From any list, `i` (or `enter` where there is nothing else to open) shows the
+details of the row. Lines marked `→` in a detail pane are links: `enter`
+follows them, for example from a container to its network and on to the other
+containers attached to it; `esc` walks back.
 
 ### Keys
 
 | Key | Action |
 |---|---|
 | `↑` `↓` `j` `k`, `PgUp` `PgDn`, `Home` `End` | move |
-| `space`, `enter` | fold or unfold the project under the cursor |
+| `enter` on a container | its processes |
+| `i` | details of the row; inside, `I` shows the raw inspect JSON and `e` reveals environment values |
+| `space` | fold or unfold the project or service under the cursor |
 | `<` `>` | change the sort column |
-| `i` | invert the sort order |
+| `r` | reverse the sort order |
 | `/` | filter; `enter` keeps it, `esc` clears it |
-| `t` | toggle between project tree and flat list |
+| `t` | containers: project tree or flat list; processes: process tree |
 | `o` | toggle running containers only |
+| `e` | toggle the event pane |
+| `esc` | back |
 | `q` | quit |
 
-### Reading the table
+### Reading the container table
 
 - **CPU%**: 100 is one full core.
 - **CPU/LIMIT, MEM/LIMIT**: usage against the container's own limit; empty
   when no limit is set. `T` marks a container whose CPU was throttled since
   the last update, `!` one that has had OOM kills.
+- **HISTORY**: CPU usage over the last few updates, scaled to its own peak.
 - **MEM**: memory without reclaimable page cache, as `docker stats` reports it.
 - **HEALTH**: the health check result, empty for containers without one. A
   project row shows the worst health among its containers.
 - **NET**: `host` for containers on the host network, whose traffic cannot be
   told apart from the host's.
-- **STATE**: `↻N` is the restart count.
-- Project rows show sums of their visible containers.
+- **STATE**: `↻N` is the restart count; `●` marks a container that had an
+  event (start, die, health change, ...) in the last few seconds.
+- Project rows show sums of their visible containers. A service with several
+  replicas gets a row of its own, `web ×3`.
+- Columns that do not fit a narrow terminal are left out, least important
+  first.
+
+### Processes
+
+The process view lists the processes of one container from its cgroup:
+host PID, PID inside the container, numeric user ID, state, CPU, resident
+memory, threads, disk I/O rates and the command line. Disk I/O of processes
+owned by other users needs root; without it those columns stay empty.
+
+### Events
+
+The event pane shows what the Docker daemon reported since `dop` started:
+containers starting, dying (with exit code), being killed, health changes,
+network connects, image pulls and so on, newest first.
 
 ## Development
 

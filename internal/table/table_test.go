@@ -1,6 +1,7 @@
 package table
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -47,17 +48,21 @@ func TestBuild(t *testing.T) {
 		want string
 	}{
 		{"by name, standalone last", Options{},
-			"▼ mon | ├ grafana | └ job | ▼ shop | ├ db | ├ web-1 | └ web-2 | ▼ (standalone) | └ registry"},
+			"▼ mon | ├ grafana | └ job | ▼ shop | ├ db | └ ▼ web ×2 | ├ web-1 | └ web-2 | ▼ (standalone) | └ registry"},
 		{"by cpu, groups by their sum", Options{Sort: SortCPU},
-			"▼ shop | ├ web-1 | ├ web-2 | └ db | ▼ mon | ├ grafana | └ job | ▼ (standalone) | └ registry"},
+			"▼ shop | ├ ▼ web ×2 | │   ├ web-1 | │   └ web-2 | └ db | ▼ mon | ├ grafana | └ job | ▼ (standalone) | └ registry"},
 		{"by mem reversed", Options{Sort: SortMem, Reverse: true},
-			"▼ mon | ├ job | └ grafana | ▼ shop | ├ web-2 | ├ web-1 | └ db | ▼ (standalone) | └ registry"},
+			"▼ mon | ├ job | └ grafana | ▼ shop | ├ ▼ web ×2 | │   ├ web-2 | │   └ web-1 | └ db | ▼ (standalone) | └ registry"},
 		{"collapsed", Options{Collapsed: map[string]bool{"shop": true}},
 			"▼ mon | ├ grafana | └ job | ▶ shop | ▼ (standalone) | └ registry"},
+		{"service collapsed", Options{Collapsed: map[string]bool{ServiceKey("shop", "web"): true}},
+			"▼ mon | ├ grafana | └ job | ▼ shop | ├ db | └ ▶ web ×2 | ▼ (standalone) | └ registry"},
 		{"running only", Options{RunningOnly: true},
-			"▼ mon | └ grafana | ▼ shop | ├ db | ├ web-1 | └ web-2 | ▼ (standalone) | └ registry"},
+			"▼ mon | └ grafana | ▼ shop | ├ db | └ ▼ web ×2 | ├ web-1 | └ web-2 | ▼ (standalone) | └ registry"},
 		{"filter by container", Options{Filter: "WEB"},
-			"▼ shop | ├ web-1 | └ web-2"},
+			"▼ shop | └ ▼ web ×2 | ├ web-1 | └ web-2"},
+		{"one replica left visible keeps its number", Options{Filter: "web-2"},
+			"▼ shop | └ web-2"},
 		{"filter by project", Options{Filter: "mon"},
 			"▼ mon | ├ grafana | └ job"},
 		{"filter by image", Options{Filter: "img/reg"},
@@ -164,14 +169,79 @@ func TestDuration(t *testing.T) {
 	}
 }
 
-func TestLineWidth(t *testing.T) {
-	for _, total := range []int{80, 120, 200} {
-		w := NameWidth(total)
-		line := Header(w)
-		if n := len([]rune(line)); total >= MinWidth && n != total {
-			t.Errorf("width %d: header is %d cells", total, n)
+func TestServiceRow(t *testing.T) {
+	rows := Build(testSnapshot(), Options{Sort: SortCPU})
+	svc, leaf := rows[1], rows[2]
+	if svc.Kind != RowGroup || svc.Name != "web ×2" || svc.Depth != 1 || svc.Group != ServiceKey("shop", "web") {
+		t.Fatalf("unexpected service row %+v", svc)
+	}
+	if svc.Running != 2 || svc.Total != 2 || svc.Health != "unhealthy" || svc.Metrics.CPUPercent != 100 {
+		t.Errorf("service aggregates: %+v", svc)
+	}
+	// Folding at a replica folds its service, not the whole project.
+	if leaf.Depth != 2 || leaf.Group != svc.Group {
+		t.Errorf("replica row: %+v", leaf)
+	}
+	if db := rows[4]; db.Group != "shop" || db.Depth != 1 {
+		t.Errorf("db row: %+v", db)
+	}
+}
+
+func TestFit(t *testing.T) {
+	cols := ContainerCols()
+	width := func(cols []Col) int { return len([]rune(HeaderLine(cols))) }
+	for _, total := range []int{30, 46, 60, 80, 100, 117, 126, 200} {
+		fitted := Fit(cols, total)
+		if got := width(fitted); got > total || (total >= 46 && got != total) {
+			t.Errorf("width %d: header is %d cells", total, got)
 		}
 	}
+	titles := func(total int) string {
+		var out []string
+		for _, c := range Fit(cols, total) {
+			if c.Width > 0 {
+				out = append(out, c.Title)
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	if got := titles(80); got != "NAME,STATE,HEALTH,CPU%,CPU/LIMIT,MEM" {
+		t.Errorf("80 columns show %s", got)
+	}
+	if got := titles(46); got != "NAME,STATE,CPU%,MEM" {
+		t.Errorf("46 columns show %s", got)
+	}
+	if got := titles(126); !strings.Contains(got, "HISTORY") || !strings.Contains(got, "PIDS") {
+		t.Errorf("126 columns show %s", got)
+	}
+}
+
+func TestLine(t *testing.T) {
+	cols := []Col{{Title: "A", Width: 4, Flex: true}, {Title: "B", Width: 5, Right: true}, {Title: "C", Width: 3}}
+	cols = Fit(cols, 16)
+	mark := func(st Style, s string) string { return fmt.Sprintf("<%d:%s>", st, s) }
+	cells := []Cell{Text("name"), {{"12", Good}, {"%", Plain}}, Styled("toolong", Bad)}
+	if got := Line(cols, cells, Plain, nil); got != "name     12% to…" {
+		t.Errorf("plain: %q", got)
+	}
+	if got := Line(cols, cells, Dim, mark); got != "<1:name>     <3:12><1:%> <5:to…>" {
+		t.Errorf("styled: %q", got)
+	}
+}
+
+func TestCleanAndSparkline(t *testing.T) {
+	if got := Clean("ok \x1b[31mred\nline\xff"); got != "ok ?[31mred?line?" {
+		t.Errorf("Clean: %q", got)
+	}
+	if got := Sparkline([]float64{0, 50, 100, 25}, 10); got != "▁▅█▃" {
+		t.Errorf("Sparkline: %q", got)
+	}
+	if got := Sparkline([]float64{1, 2}, 10); got != "▂▂" {
+		t.Errorf("Sparkline below floor: %q", got)
+	}
+}
+
+func TestPad(t *testing.T) {
 	if got := Pad("a-very-long-container-name", 10, false); got != "a-very-lo…" {
 		t.Errorf("truncate: %q", got)
 	}

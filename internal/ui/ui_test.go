@@ -54,16 +54,18 @@ func key(s string) tea.Msg {
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
 }
 
+func cs(m Model) *containers { return m.bases[viewContainers].(*containers) }
+
 func rowNames(m Model) string {
 	var out []string
-	for _, r := range m.rows {
+	for _, r := range cs(m).rows {
 		out = append(out, r.Name)
 	}
 	return strings.Join(out, ",")
 }
 
 func TestViewShowsTable(t *testing.T) {
-	m := send(New(table.Options{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
 	view := m.View()
 	for _, want := range []string{
 		"3 containers (3 running)", "CPU 1.5 of 8 cores", "MEM 4.0G/16G",
@@ -79,58 +81,58 @@ func TestViewShowsTable(t *testing.T) {
 }
 
 func TestCursorFollowsRowAcrossResort(t *testing.T) {
-	m := send(New(table.Options{Sort: table.SortCPU}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m := send(New(table.Options{Sort: table.SortCPU}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
 	m = send(m, key("down")) // onto shop-a, the busiest
-	if got := m.rows[m.cursor].Name; got != "a" {
+	if got := cs(m).rows[cs(m).list.cursor].Name; got != "a" {
 		t.Fatalf("cursor on %q, want a", got)
 	}
 	m = send(m, snapshot(10, 90)) // b overtakes a
-	if got := m.rows[m.cursor].Name; got != "a" || m.cursor != 2 {
-		t.Errorf("cursor on %q at %d, want a at 2", got, m.cursor)
+	if got := cs(m).rows[cs(m).list.cursor].Name; got != "a" || cs(m).list.cursor != 2 {
+		t.Errorf("cursor on %q at %d, want a at 2", got, cs(m).list.cursor)
 	}
 }
 
 func TestKeys(t *testing.T) {
-	m := send(New(table.Options{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
 
 	m = send(m, key("down"), key(" ")) // fold from a container row
 	if got := rowNames(m); got != "shop,(standalone),solo" {
 		t.Errorf("after fold: %s", got)
 	}
-	if m.rows[m.cursor].Name != "shop" {
-		t.Errorf("cursor should land on the folded project, is on %q", m.rows[m.cursor].Name)
+	if cs(m).rows[cs(m).list.cursor].Name != "shop" {
+		t.Errorf("cursor should land on the folded project, is on %q", cs(m).rows[cs(m).list.cursor].Name)
 	}
 	m = send(m, key(" "), key("t"))
 	if got := rowNames(m); got != "shop-a,shop-b,solo" {
 		t.Errorf("flat: %s", got)
 	}
-	m = send(m, key(">"), key("i")) // cpu, ascending
+	m = send(m, key(">"), key("r")) // cpu, ascending
 	if got := rowNames(m); got != "solo,shop-b,shop-a" {
 		t.Errorf("sorted by cpu reversed: %s", got)
 	}
 
 	m = send(m, key("/"), key("s"), key("o"), key("l"))
-	if !m.filtering || rowNames(m) != "solo" {
-		t.Errorf("while typing filter: filtering=%v rows=%s", m.filtering, rowNames(m))
+	if !cs(m).filter.typing || rowNames(m) != "solo" {
+		t.Errorf("while typing filter: filtering=%v rows=%s", cs(m).filter.typing, rowNames(m))
 	}
 	m = send(m, key("enter"))
-	if m.filtering || rowNames(m) != "solo" {
-		t.Errorf("enter should keep the filter: filtering=%v rows=%s", m.filtering, rowNames(m))
+	if cs(m).filter.typing || rowNames(m) != "solo" {
+		t.Errorf("enter should keep the filter: filtering=%v rows=%s", cs(m).filter.typing, rowNames(m))
 	}
 	m = send(m, key("esc"))
-	if m.opts.Filter != "" || len(m.rows) != 3 {
-		t.Errorf("esc should clear the filter: %q %s", m.opts.Filter, rowNames(m))
+	if cs(m).filter.text != "" || len(cs(m).rows) != 3 {
+		t.Errorf("esc should clear the filter: %q %s", cs(m).filter.text, rowNames(m))
 	}
 
 	// While typing a filter, letters are text, not commands.
 	m = send(m, key("/"), key("q"), key("t"))
-	if m.opts.Filter != "qt" || !m.opts.Flat {
-		t.Errorf("filter text %q, flat %v", m.opts.Filter, m.opts.Flat)
+	if cs(m).filter.text != "qt" || !cs(m).opts.Flat {
+		t.Errorf("filter text %q, flat %v", cs(m).filter.text, cs(m).opts.Flat)
 	}
 }
 
 func TestQuit(t *testing.T) {
-	_, cmd := New(table.Options{}).Update(key("q"))
+	_, cmd := New(table.Options{}, Deps{}).Update(key("q"))
 	if cmd == nil {
 		t.Fatal("q should quit")
 	}
@@ -141,10 +143,10 @@ func TestQuit(t *testing.T) {
 
 func TestScrolling(t *testing.T) {
 	// Height 5 leaves two table rows.
-	m := send(New(table.Options{Flat: true}), tea.WindowSizeMsg{Width: 140, Height: 5}, snapshot(60, 30))
+	m := send(New(table.Options{Flat: true}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 5}, snapshot(60, 30))
 	m = send(m, key("down"), key("down"))
-	if m.cursor != 2 || m.offset != 1 {
-		t.Errorf("cursor %d offset %d, want 2 and 1", m.cursor, m.offset)
+	if cs(m).list.cursor != 2 || cs(m).list.offset != 1 {
+		t.Errorf("cursor %d offset %d, want 2 and 1", cs(m).list.cursor, cs(m).list.offset)
 	}
 	if view := m.View(); strings.Contains(view, "shop-a") || !strings.Contains(view, "solo") {
 		t.Errorf("first row should have scrolled out:\n%s", view)
@@ -152,7 +154,7 @@ func TestScrolling(t *testing.T) {
 }
 
 func TestNarrowTerminalDoesNotOverflow(t *testing.T) {
-	m := send(New(table.Options{}), tea.WindowSizeMsg{Width: 60, Height: 10}, snapshot(60, 30))
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 60, Height: 10}, snapshot(60, 30))
 	for i, line := range strings.Split(m.View(), "\n") {
 		if n := len([]rune(stripANSI(line))); n > 60 {
 			t.Errorf("line %d is %d cells wide", i, n)
@@ -177,21 +179,21 @@ func stripANSI(s string) string {
 }
 
 func TestCursorStaysOnTopUntilMoved(t *testing.T) {
-	m := send(New(table.Options{Sort: table.SortCPU, Flat: true}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m := send(New(table.Options{Sort: table.SortCPU, Flat: true}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
 	m = send(m, snapshot(10, 90)) // a different row is on top now
-	if m.cursor != 0 || m.rows[0].Name != "shop-b" {
-		t.Errorf("cursor %d, top row %q", m.cursor, m.rows[0].Name)
+	if cs(m).list.cursor != 0 || cs(m).rows[0].Name != "shop-b" {
+		t.Errorf("cursor %d, top row %q", cs(m).list.cursor, cs(m).rows[0].Name)
 	}
 }
 
 func TestCoalescedKeys(t *testing.T) {
-	m := send(New(table.Options{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
 	m = send(m, key("jj")) // two keys delivered as one message
-	if m.cursor != 2 {
-		t.Errorf("cursor %d, want 2", m.cursor)
+	if cs(m).list.cursor != 2 {
+		t.Errorf("cursor %d, want 2", cs(m).list.cursor)
 	}
 	m = send(m, key("/solo"))
-	if !m.filtering || m.opts.Filter != "solo" {
-		t.Errorf("filtering %v, filter %q", m.filtering, m.opts.Filter)
+	if !cs(m).filter.typing || cs(m).filter.text != "solo" {
+		t.Errorf("filtering %v, filter %q", cs(m).filter.typing, cs(m).filter.text)
 	}
 }

@@ -1,0 +1,183 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dpiegdon/dop/internal/batch"
+	"github.com/dpiegdon/dop/internal/table"
+)
+
+// containers is the container table grouped by compose project.
+type containers struct {
+	opts   table.Options
+	rows   []table.Row
+	cols   []table.Col
+	list   list
+	filter filter
+	// history is the recent CPU usage of each container, oldest first.
+	history map[string][]float64
+	seen    int64 // UnixNano of the snapshot history was last fed from
+}
+
+func newContainers(opts table.Options) *containers {
+	if opts.Collapsed == nil {
+		opts.Collapsed = map[string]bool{}
+	}
+	return &containers{opts: opts, filter: filter{text: opts.Filter}, history: map[string][]float64{}}
+}
+
+func (s *containers) refresh(m *Model) {
+	s.record(m)
+	s.opts.Filter = s.filter.text
+	s.rows = table.Build(m.snap, s.opts)
+	s.cols = table.Fit(table.ContainerCols(), m.width)
+	keys := make([]string, len(s.rows))
+	for i := range s.rows {
+		keys[i] = s.rows[i].Key
+	}
+	s.list.sync(keys, m.bodyHeight())
+}
+
+// record appends each new snapshot's CPU usage to the histories.
+func (s *containers) record(m *Model) {
+	stamp := m.snap.Time.UnixNano()
+	if stamp == s.seen {
+		return
+	}
+	s.seen = stamp
+	live := make(map[string]bool, len(m.snap.Entries))
+	for _, e := range m.snap.Entries {
+		if !e.M.OK || !e.M.HasRates {
+			continue
+		}
+		live[e.C.ID] = true
+		h := append(s.history[e.C.ID], e.M.CPUPercent)
+		if len(h) > table.SparkWidth {
+			h = h[len(h)-table.SparkWidth:]
+		}
+		s.history[e.C.ID] = h
+	}
+	for id := range s.history {
+		if !live[id] {
+			delete(s.history, id)
+		}
+	}
+}
+
+// historyOf returns the CPU history of a row; for a group, the sum of its
+// members aligned at the newest sample.
+func (s *containers) historyOf(r *table.Row) []float64 {
+	if r.Kind == table.RowContainer {
+		return s.history[r.Container.ID]
+	}
+	var sum []float64
+	for _, id := range r.Members {
+		h := s.history[id]
+		if len(h) > len(sum) {
+			sum = append(make([]float64, len(h)-len(sum)), sum...)
+		}
+		for i, v := range h {
+			sum[len(sum)-len(h)+i] += v
+		}
+	}
+	return sum
+}
+
+func (s *containers) capturing() bool { return s.filter.typing }
+
+func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
+	used := true
+	switch {
+	case s.filter.key(msg):
+	case s.list.navigate(msg, m.bodyHeight()):
+	default:
+		switch msg.String() {
+		case " ":
+			s.fold()
+		case "enter", "right", "l":
+			if r := s.current(); r != nil && r.Kind == table.RowContainer {
+				m.push(newProcs(r.Container.ID))
+				return true, nil
+			}
+			s.fold()
+		case "i":
+			if r := s.current(); r != nil && r.Kind == table.RowContainer {
+				m.push(newDetail("container", r.Container.ID))
+				return true, nil
+			}
+		case ">", ".":
+			s.opts.Sort = s.opts.Sort.Next()
+		case "<", ",":
+			s.opts.Sort = s.opts.Sort.Prev()
+		case "r":
+			s.opts.Reverse = !s.opts.Reverse
+		case "t":
+			s.opts.Flat = !s.opts.Flat
+		case "o":
+			s.opts.RunningOnly = !s.opts.RunningOnly
+		default:
+			used = false
+		}
+	}
+	if used {
+		s.refresh(m)
+	}
+	return used, nil
+}
+
+func (s *containers) current() *table.Row {
+	if s.list.cursor < len(s.rows) {
+		return &s.rows[s.list.cursor]
+	}
+	return nil
+}
+
+// fold toggles the group at the cursor; from a container row, the group it
+// is in.
+func (s *containers) fold() {
+	if r := s.current(); r != nil && !s.opts.Flat {
+		s.opts.Collapsed[r.Group] = !s.opts.Collapsed[r.Group]
+		s.list.follow("g:" + r.Group)
+	}
+}
+
+func (s *containers) title(m *Model) string {
+	order := "↓"
+	if (s.opts.Sort == table.SortName) != s.opts.Reverse {
+		order = "↑"
+	}
+	t := fmt.Sprintf("dop  %s  %s  sort: %s%s", m.tabs(), batch.Summary(m.snap), s.opts.Sort, order)
+	if m.snap.Fallback {
+		t += "  (stats API)"
+	}
+	if s.opts.RunningOnly {
+		t += "  running only"
+	}
+	return t
+}
+
+func (s *containers) header(*Model) string { return table.HeaderLine(s.cols) }
+
+func (s *containers) help(*Model) string {
+	return s.filter.help("↑↓ move  enter processes  i inspect  space fold  < > sort  r reverse  / filter  t tree  o running  e events  tab views  q quit")
+}
+
+func (s *containers) lines(m *Model, height int) []string {
+	var out []string
+	for i := s.list.offset; i < len(s.rows) && len(out) < height; i++ {
+		r := &s.rows[i]
+		c := table.Format(r, m.snap.Time)
+		base := table.Plain
+		if c.Dim {
+			base = table.Dim
+		}
+		if m.recent(r) {
+			c.State = strings.TrimSpace(c.State) + " ●"
+		}
+		out = append(out, m.row(s.cols, c.Grid(true, s.historyOf(r)), base, i == s.list.cursor))
+	}
+	return out
+}

@@ -59,3 +59,34 @@ func TestWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteJSON(t *testing.T) {
+	now := time.Date(2026, 1, 10, 12, 30, 0, 0, time.UTC)
+	snap := table.Snapshot{
+		Time: now,
+		Host: sample.Host{CPUs: 8, CPUPercent: 230, MemTotal: 16 << 30, MemUsed: 6 << 30},
+		Entries: []table.Entry{
+			{
+				C: &docker.Container{
+					ID: "a", Name: "shop-web-1", Image: "nginx", State: "running", Health: "healthy", StartedAt: now.Add(-2 * time.Hour),
+					Labels: map[string]string{docker.LabelProject: "shop", docker.LabelService: "web"},
+				},
+				M: sample.Metrics{OK: true, HasRates: true, CPUPercent: 150, CPULimit: 2, MemUsage: 512, Pids: 12, NetOK: true, NetRx: 2048},
+			},
+			{C: &docker.Container{ID: "b", Name: "fresh", Image: "x", State: "running", StartedAt: now}, M: sample.Metrics{OK: true, MemUsage: 7}},
+			{C: &docker.Container{ID: "c", Name: "old", Image: "x", State: "exited", ExitCode: 2}},
+		},
+	}
+	var out strings.Builder
+	if err := WriteJSON(&out, snap, table.Options{Sort: table.SortCPU}); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"time":"2026-01-10T12:30:00Z","host":{"cpus":8,"cpu_percent":230,"mem_total_bytes":17179869184,"mem_used_bytes":6442450944},"containers":[` +
+		`{"id":"a","name":"shop-web-1","project":"shop","service":"web","image":"nginx","state":"running","health":"healthy","started_at":"2026-01-10T10:30:00Z","restart_count":0,` +
+		`"cpu_percent":150,"cpu_limit_cores":2,"throttled_periods":0,"mem_usage_bytes":512,"oom_kills":0,"pids":12,"net_rx_bytes_per_sec":2048,"net_tx_bytes_per_sec":0,"disk_read_bytes_per_sec":0,"disk_write_bytes_per_sec":0},` +
+		`{"id":"b","name":"fresh","image":"x","state":"running","started_at":"2026-01-10T12:30:00Z","restart_count":0,"mem_usage_bytes":7,"oom_kills":0,"pids":0},` +
+		`{"id":"c","name":"old","image":"x","state":"exited","exit_code":2,"restart_count":0}]}` + "\n"
+	if out.String() != want {
+		t.Errorf("got  %s\nwant %s", out.String(), want)
+	}
+}

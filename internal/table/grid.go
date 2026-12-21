@@ -1,0 +1,248 @@
+package table
+
+import (
+	"strings"
+
+	"github.com/mattn/go-runewidth"
+)
+
+// Style is a semantic text style; front ends decide what it looks like.
+type Style int
+
+// Styles.
+const (
+	Plain Style = iota
+	Dim
+	Bold
+	Good
+	Warn
+	Bad
+)
+
+// Span is a run of text in one style.
+type Span struct {
+	Text  string
+	Style Style
+}
+
+// Cell is the content of one table cell.
+type Cell []Span
+
+// Text returns a cell holding s in the plain style.
+func Text(s string) Cell { return Cell{{Text: s}} }
+
+// Styled returns a cell holding s in style st.
+func Styled(s string, st Style) Cell { return Cell{{Text: s, Style: st}} }
+
+func (c Cell) plain() string {
+	if len(c) == 1 {
+		return c[0].Text
+	}
+	var b strings.Builder
+	for _, s := range c {
+		b.WriteString(s.Text)
+	}
+	return b.String()
+}
+
+// Col describes one table column.
+type Col struct {
+	Title string
+	// Width is the column's width in terminal cells; for a Flex column it
+	// is the minimum, and the column takes all space left over. A width of
+	// zero hides the column.
+	Width int
+	Right bool // right-align
+	Flex  bool
+	// Prio says how readily the column is dropped when the terminal is
+	// too narrow: the highest value goes first, zero only as a last resort.
+	Prio int
+}
+
+// Fit returns cols laid out for a terminal width cells wide: columns that do
+// not fit are hidden, lowest priority first, and the flex column takes the
+// remaining space.
+func Fit(cols []Col, width int) []Col {
+	out := make([]Col, len(cols))
+	copy(out, cols)
+	total := func() int {
+		n, sum := 0, 0
+		for _, c := range out {
+			if c.Width > 0 {
+				n++
+				sum += c.Width
+			}
+		}
+		return sum + max(n-1, 0)
+	}
+	for total() > width {
+		drop := -1
+		for i, c := range out {
+			if c.Width == 0 || c.Flex {
+				continue
+			}
+			// >= so that among equals the rightmost goes first.
+			if drop < 0 || c.Prio >= out[drop].Prio {
+				drop = i
+			}
+		}
+		if drop < 0 {
+			break
+		}
+		out[drop].Width = 0
+	}
+	for i := range out {
+		if out[i].Flex && out[i].Width > 0 {
+			out[i].Width = max(out[i].Width+width-total(), 1)
+			break
+		}
+	}
+	return out
+}
+
+// HeaderLine returns the column titles laid out like Line.
+func HeaderLine(cols []Col) string {
+	cells := make([]Cell, len(cols))
+	for i, c := range cols {
+		cells[i] = Text(c.Title)
+	}
+	return Line(cols, cells, Plain, nil)
+}
+
+// Line lays out one row. Plain spans take the base style. style renders a
+// span; nil leaves the text unstyled, as batch output and selected lines want.
+func Line(cols []Col, cells []Cell, base Style, style func(Style, string) string) string {
+	var b strings.Builder
+	first := true
+	for i, col := range cols {
+		if col.Width == 0 {
+			continue
+		}
+		if !first {
+			b.WriteByte(' ')
+		}
+		first = false
+		var cell Cell
+		if i < len(cells) {
+			cell = cells[i]
+		}
+		text := cell.plain()
+		w := runewidth.StringWidth(text)
+		if w > col.Width {
+			// Too long: styles inside are given up for a clean cut.
+			st := base
+			if len(cell) > 0 && cell[0].Style != Plain {
+				st = cell[0].Style
+			}
+			b.WriteString(render(style, st, runewidth.Truncate(text, col.Width, "…")))
+			// Truncating before a wide character can leave a cell short.
+			b.WriteString(strings.Repeat(" ", max(col.Width-runewidth.StringWidth(runewidth.Truncate(text, col.Width, "…")), 0)))
+			continue
+		}
+		pad := strings.Repeat(" ", col.Width-w)
+		if col.Right {
+			b.WriteString(pad)
+		}
+		for _, s := range cell {
+			st := s.Style
+			if st == Plain {
+				st = base
+			}
+			b.WriteString(render(style, st, s.Text))
+		}
+		if !col.Right {
+			b.WriteString(pad)
+		}
+	}
+	return b.String()
+}
+
+func render(style func(Style, string) string, st Style, text string) string {
+	if style == nil || st == Plain || text == "" {
+		return text
+	}
+	return style(st, text)
+}
+
+// Pad fits s into exactly width terminal cells, truncating with an ellipsis
+// or padding with spaces; right aligns when right is set.
+func Pad(s string, width int, right bool) string {
+	if width <= 0 {
+		return ""
+	}
+	if runewidth.StringWidth(s) > width {
+		s = runewidth.Truncate(s, width, "…")
+	}
+	if right {
+		return runewidth.FillLeft(s, width)
+	}
+	return runewidth.FillRight(s, width)
+}
+
+// Clean makes untrusted text safe to print: control characters (including
+// escape sequences and newlines) and invalid UTF-8 become "?".
+func Clean(s string) string {
+	clean := true
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == '\uFFFD' || (r >= 0x80 && r < 0xa0) {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == '\uFFFD' || (r >= 0x80 && r < 0xa0) {
+			b.WriteByte('?')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// BarWidth is the width of a usage bar in cells.
+const BarWidth = 5
+
+// Bar draws frac (0 to 1) as filled and empty blocks; any usage above zero
+// shows at least one filled block.
+func Bar(frac float64) (filled, empty string) {
+	n := int(frac*BarWidth + 0.5)
+	n = min(max(n, 0), BarWidth)
+	if n == 0 && frac > 0 {
+		n = 1
+	}
+	return strings.Repeat("█", n), strings.Repeat("░", BarWidth-n)
+}
+
+// Level maps usage as a fraction of a limit to a style.
+func Level(frac float64) Style {
+	switch {
+	case frac >= 0.9:
+		return Bad
+	case frac >= 0.7:
+		return Warn
+	}
+	return Good
+}
+
+// Sparkline draws values as one block character each, scaled to the largest
+// value but never finer than floor, so that noise near zero stays flat.
+func Sparkline(values []float64, floor float64) string {
+	const blocks = "▁▂▃▄▅▆▇█"
+	top := floor
+	for _, v := range values {
+		top = max(top, v)
+	}
+	var b strings.Builder
+	for _, v := range values {
+		i := 0
+		if top > 0 {
+			i = min(max(int(v/top*7+0.5), 0), 7)
+		}
+		b.WriteString(blocks[i*3 : i*3+3])
+	}
+	return b.String()
+}

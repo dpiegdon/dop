@@ -1,0 +1,208 @@
+package ui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dpiegdon/dop/internal/docker"
+	"github.com/dpiegdon/dop/internal/table"
+)
+
+func openDetail(deps Deps, kind docker.Kind, id string) Model {
+	m := openResources(deps, 140)
+	m.push(newDetail(string(kind), id))
+	return m
+}
+
+const webID, dbID = "aaaaaaaaaaaa1111", "bbbbbbbbbbbb2222"
+
+// moveTo puts the cursor on the link to the given object.
+func moveTo(t *testing.T, m Model, kind docker.Kind, id string) Model {
+	t.Helper()
+	d := m.top().(*detail)
+	m = send(m, key("g"))
+	for range d.rows {
+		if r := d.rows[d.list.cursor]; r.kind == kind && r.id == id {
+			return m
+		}
+		m = send(m, key("down"))
+	}
+	t.Fatalf("no link to %s %s in:\n%s", kind, id, m.View())
+	return m
+}
+
+func TestContainerDetail(t *testing.T) {
+	m := openDetail(Deps{}, docker.KindContainer, webID)
+	wantView(t, m,
+		"dop  container: shop-web-1", "aaaaaaaaaaaa", "shop/web  (newer image available locally)", "serve --all",
+		"running, healthy", "3, policy always", "1h ago", "cpu 1.5 cores, memory 512M, pids none",
+		"0.0.0.0:8080 → 80/tcp", "9000/tcp (not published)",
+		"/etc/web → /conf  ro", "→ volume", "shop_data → /data  rw",
+		"→ shop_front", "10.0.0.2  02:42:0a:00:00:02  aliases web, www",
+		"com.docker.compose.service=web", "MODE=••••••", "TOKEN=••••••", "e show env")
+	rejectView(t, m, "hunter2", "prod")
+
+	m = send(m, key("e"))
+	wantView(t, m, "TOKEN=hunter2", "MODE=prod")
+	if m.showEvents {
+		t.Error("e should not reach the global handler from a container")
+	}
+	m = send(m, key("e"))
+	rejectView(t, m, "hunter2")
+
+	wantView(t, openDetail(Deps{}, docker.KindContainer, dbID), "exited, exit code 137", "never", "cpu none, memory none")
+}
+
+func TestOtherDetails(t *testing.T) {
+	m := openDetail(Deps{}, docker.KindNetwork, frontID)
+	wantView(t, m, "dop  network: shop_front", "f0f0f0f0f0f0", "10.0.0.0/24, gateway 10.0.0.1", "rx 2.0K/s, tx 100/s on br-f0f0f0f0f0f0",
+		"→ shop-web-1", "aliases web, www  0.0.0.0:8080 → 80/tcp", "com.docker.compose.project=shop")
+	view := m.View()
+	if strings.Index(view, "shop-db-1") > strings.Index(view, "shop-web-1") {
+		t.Error("containers should be sorted by name")
+	}
+	if m = send(m, key("e")); !m.showEvents {
+		t.Error("e should toggle the events outside of container details")
+	}
+
+	wantView(t, openDetail(Deps{}, docker.KindVolume, "shop_data"),
+		"dop  volume: shop_data", "/var/lib/shop_data", "not computed yet", "→ shop-db-1", "/pg  ro", "→ shop-web-1", "/data  rw")
+	wantView(t, openDetail(Deps{}, docker.KindVolume, "scratch"), "1.0M", "Used by", "none")
+
+	wantView(t, openDetail(Deps{}, docker.KindImage, newWeb),
+		"dop  image: shop/web:latest", "4e34e34e34e3", "20M", "Running an older image than this tag", "→ shop-web-1", "was 01d01d01d01d")
+	m = openDetail(Deps{}, docker.KindImage, oldWeb)
+	wantView(t, m, "none (dangling)", "→ shop-web-1")
+	rejectView(t, m, "older image")
+}
+
+func TestFollowingLinks(t *testing.T) {
+	m := openDetail(Deps{}, docker.KindContainer, webID)
+	m = send(moveTo(t, m, docker.KindNetwork, frontID), key("enter"))
+	wantView(t, m, "dop  network: shop_front")
+	m = send(moveTo(t, m, docker.KindContainer, dbID), key("l"))
+	wantView(t, m, "dop  container: shop-db-1")
+	m = send(moveTo(t, m, docker.KindImage, pgImage), key("enter"))
+	wantView(t, m, "dop  image: postgres:16")
+
+	for _, want := range []string{"dop  container: shop-db-1", "dop  network: shop_front", "dop  container: shop-web-1", "[1 containers]"} {
+		m = send(m, key("esc"))
+		wantView(t, m, want)
+	}
+}
+
+func TestDetailCursorFollowsLink(t *testing.T) {
+	m := moveTo(t, openDetail(Deps{}, docker.KindContainer, webID), docker.KindNetwork, frontID)
+	snap := resourceSnapshot()
+	snap.Entries[0].C.Ports = nil // moves everything below up
+	m = send(m, snap)
+	d := m.top().(*detail)
+	if got := d.rows[d.list.cursor]; got.id != frontID {
+		t.Errorf("cursor moved off the network link to %+v", got)
+	}
+}
+
+func TestDetailGone(t *testing.T) {
+	for _, tt := range []struct {
+		kind docker.Kind
+		id   string
+	}{
+		{docker.KindContainer, webID}, {docker.KindNetwork, frontID}, {docker.KindVolume, "shop_data"}, {docker.KindImage, pgImage},
+	} {
+		m := openDetail(Deps{}, tt.kind, tt.id)
+		title := strings.SplitN(m.View(), "\n", 2)[0]
+		m = send(m, SnapshotMsg{Time: resourceSnapshot().Time}, key("enter"))
+		wantView(t, m, string(tt.kind)+" is gone")
+		if got := strings.SplitN(m.View(), "\n", 2)[0]; got != title {
+			t.Errorf("title changed from %q to %q", title, got)
+		}
+		if n := len(m.top().(*detail).rows); n != 1 {
+			t.Errorf("%s: %d lines, want 1", tt.kind, n)
+		}
+	}
+}
+
+func TestDetailTextIsClean(t *testing.T) {
+	c := &docker.Container{ID: "x", Name: "a\x1bb", Command: "sh -c \"a\nb\"", Labels: map[string]string{"k": "v\x1b[2J"}, Env: []string{"E=1\r2"}}
+	snap := table.Snapshot{Entries: []table.Entry{{C: c}}}
+	_, lines := detailLines(&snap, docker.KindContainer, "x", true)
+	for _, l := range lines {
+		for _, span := range l.cell {
+			if strings.ContainsAny(span.Text, "\x1b\n\r") {
+				t.Errorf("control characters in %q", span.Text)
+			}
+		}
+	}
+}
+
+// pressRaw presses I and returns the command fetching the document.
+func pressRaw(t *testing.T, m Model) (Model, tea.Cmd) {
+	t.Helper()
+	next, cmd := m.Update(key("I"))
+	if cmd == nil {
+		t.Fatal("I should return a command")
+	}
+	return next.(Model), cmd
+}
+
+func TestRawJSON(t *testing.T) {
+	var asked []string
+	var fail error
+	deps := Deps{InspectRaw: func(kind, id string) ([]byte, error) {
+		asked = append(asked, kind+" "+id)
+		return []byte("{\n  \"Id\": \"" + id + "\",\n  \"Env\": \"TOKEN=hunter2\"\n}\n"), fail
+	}}
+
+	m, cmd := pressRaw(t, openDetail(deps, docker.KindContainer, webID))
+	wantView(t, m, "dop  container: shop-web-1  (raw)", "loading…")
+	if len(asked) != 0 {
+		t.Error("the daemon must not be asked from within Update")
+	}
+	m = send(m, cmd())
+	wantView(t, m, `"Id": "aaaaaaaaaaaa1111"`, "TOKEN=hunter2")
+	rejectView(t, m, "loading")
+	if len(asked) != 1 || asked[0] != "container "+webID {
+		t.Errorf("asked for %q", asked)
+	}
+	m = send(m, key("esc"))
+	wantView(t, m, "TOKEN=••••••")
+
+	// An answer for a view that was left must not show up in the next one.
+	m, stale := pressRaw(t, m)
+	m = send(m, key("esc"), key("esc"))
+	m.push(newDetail("volume", "shop_data"))
+	m, cmd = pressRaw(t, m)
+	m = send(m, stale())
+	wantView(t, m, "dop  volume: shop_data  (raw)", "loading…")
+	rejectView(t, m, webID)
+	m = send(m, cmd())
+	wantView(t, m, `"Id": "shop_data"`)
+
+	fail = errors.New("no such\x1b volume")
+	m, cmd = pressRaw(t, send(m, key("esc")))
+	m = send(m, cmd())
+	wantView(t, m, "error: no such? volume")
+}
+
+func TestRawJSONWithoutDeps(t *testing.T) {
+	m := openDetail(Deps{}, docker.KindImage, pgImage)
+	next, cmd := m.Update(key("I"))
+	if cmd != nil || len(next.(Model).stack) != 1 {
+		t.Error("I without InspectRaw should do nothing")
+	}
+}
+
+func TestRawJSONScrolls(t *testing.T) {
+	deps := Deps{InspectRaw: func(string, string) ([]byte, error) {
+		return []byte("first" + strings.Repeat("\nx", 100) + "\nlast"), nil
+	}}
+	m, cmd := pressRaw(t, openDetail(deps, docker.KindImage, pgImage))
+	m = send(m, cmd())
+	rejectView(t, m, "last")
+	m = send(m, key("G"))
+	wantView(t, m, "last")
+	rejectView(t, m, "first")
+}

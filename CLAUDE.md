@@ -16,11 +16,16 @@ Commit per ticket with `(T-n)` in the message; commit first, then close.
 
 - `cmd/dop/` entry point and flags
 - `cmd/dopfake/` dev-only fake Docker daemon plus fake cgroup/proc tree
-- `internal/docker/` minimal Docker API client, container model, event handling
-- `internal/sample/` cgroup v2 and /proc sampler, rate computation
-- `internal/table/` grouping, sorting, filtering and formatting shared by UI and batch
-- `internal/ui/` bubbletea TUI
-- `internal/batch/` non-interactive text output
+- `internal/docker/` minimal Docker API client; containers, networks, volumes,
+  images and the event log, kept current from the event stream
+- `internal/fakedocker/` fake daemon used by tests and dopfake
+- `internal/sample/` cgroup v2 and /proc sampler: containers, processes, host
+- `internal/statsapi/` fallback metrics source on the Docker stats API
+- `internal/collect/` joins model and metrics into snapshots; source fallback
+- `internal/table/` rows, sorting, filtering, columns and formatting shared by
+  the UI and batch output; no terminal code
+- `internal/ui/` bubbletea TUI: a stack of screens (see the `screen` interface)
+- `internal/batch/` non-interactive text and JSON output
 
 ## Build and test
 
@@ -29,3 +34,6 @@ Commit per ticket with `(T-n)` in the message; commit first, then close.
 Docker cannot run in the development container. Test against fakes: the
 cgroup and proc roots are configurable (`--cgroup-root`, `--proc-root`), and
 `go run ./cmd/dopfake DIR` serves a fake daemon to point `dop` at.
+
+To drive the TUI in a test use a private tmux server (`tmux -L doptest ...`);
+never `tmux kill-server` without `-L`, the agent session may itself run in tmux.

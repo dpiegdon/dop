@@ -1,0 +1,243 @@
+package table
+
+import (
+	"cmp"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/dpiegdon/dop/internal/sample"
+)
+
+// ProcSort selects the column processes are ordered by.
+type ProcSort int
+
+// Process sort keys, in the order the UI cycles through them.
+const (
+	ProcCPU ProcSort = iota
+	ProcMem
+	ProcPID
+	ProcIO
+	ProcName
+	numProcSorts
+)
+
+func (k ProcSort) String() string {
+	return [...]string{"cpu", "mem", "pid", "io", "name"}[k]
+}
+
+// Next returns the key after k, wrapping around.
+func (k ProcSort) Next() ProcSort { return (k + 1) % numProcSorts }
+
+// Prev returns the key before k, wrapping around.
+func (k ProcSort) Prev() ProcSort { return (k + numProcSorts - 1) % numProcSorts }
+
+// ProcOptions control how process rows are built.
+type ProcOptions struct {
+	Sort ProcSort
+	// Reverse flips the natural order, which is ascending for PIDs and
+	// names and descending for usage.
+	Reverse bool
+	Tree    bool // place processes below their parents
+	// Filter is a case-insensitive substring of the command, or a PID. In
+	// a tree, the ancestors of matching processes are shown as well.
+	Filter string
+}
+
+// ProcRow is one line of the process table.
+type ProcRow struct {
+	P      *sample.Process
+	Key    string // identifies the row across snapshots: "p:<pid>"
+	Prefix string // tree drawing in front of the command
+}
+
+// BuildProcs returns the rows to display for procs under opts. The rows
+// point into procs.
+func BuildProcs(procs []sample.Process, opts ProcOptions) []ProcRow {
+	sorted := make([]*sample.Process, len(procs))
+	for i := range procs {
+		sorted[i] = &procs[i]
+	}
+	sort.SliceStable(sorted, func(i, j int) bool {
+		a, b := sorted[i], sorted[j]
+		if c := compareProcs(a, b, opts.Sort); c != 0 {
+			return (c < 0) != opts.Reverse
+		}
+		return a.Pid < b.Pid
+	})
+
+	filter := strings.ToLower(opts.Filter)
+	if opts.Tree {
+		return procTree(sorted, filter)
+	}
+	var rows []ProcRow
+	for _, p := range sorted {
+		if matchesProc(p, filter) {
+			rows = append(rows, procRow(p, ""))
+		}
+	}
+	return rows
+}
+
+// procTree arranges sorted processes below their parents, keeping the given
+// order among siblings.
+func procTree(sorted []*sample.Process, filter string) []ProcRow {
+	byPid := make(map[int]*sample.Process, len(sorted))
+	for _, p := range sorted {
+		byPid[p.Pid] = p
+	}
+	parent := make(map[*sample.Process]*sample.Process, len(sorted))
+	for _, p := range sorted {
+		if pp := byPid[p.PPid]; pp != nil {
+			parent[p] = pp
+		}
+	}
+	// /proc is not read atomically, so with PID reuse parents can appear to
+	// form a cycle. Cut each one, or its members would have no root.
+	for _, p := range sorted {
+		a := parent[p]
+		for steps := 0; a != nil && a != p && steps < len(sorted); steps++ {
+			a = parent[a]
+		}
+		if a == p {
+			delete(parent, p)
+		}
+	}
+
+	keep := make(map[*sample.Process]bool, len(sorted))
+	for _, p := range sorted {
+		if matchesProc(p, filter) {
+			for a := p; a != nil && !keep[a]; a = parent[a] {
+				keep[a] = true
+			}
+		}
+	}
+	// Roots are the children of nil.
+	children := map[*sample.Process][]*sample.Process{}
+	for _, p := range sorted {
+		if keep[p] {
+			children[parent[p]] = append(children[parent[p]], p)
+		}
+	}
+
+	var rows []ProcRow
+	var below func(p *sample.Process, indent string)
+	below = func(p *sample.Process, indent string) {
+		for i, c := range children[p] {
+			branch, next := "├ ", "│ "
+			if i == len(children[p])-1 {
+				branch, next = "└ ", "  "
+			}
+			rows = append(rows, procRow(c, indent+branch))
+			below(c, indent+next)
+		}
+	}
+	for _, p := range children[nil] {
+		rows = append(rows, procRow(p, ""))
+		below(p, "")
+	}
+	return rows
+}
+
+func procRow(p *sample.Process, prefix string) ProcRow {
+	return ProcRow{P: p, Key: fmt.Sprintf("p:%d", p.Pid), Prefix: prefix}
+}
+
+// procCommand returns the command line, or the short name of a process that
+// has none. It is not safe to print.
+func procCommand(p *sample.Process) string {
+	if p.Cmdline == "" {
+		return p.Comm
+	}
+	return p.Cmdline
+}
+
+func matchesProc(p *sample.Process, filter string) bool {
+	return strings.Contains(strings.ToLower(procCommand(p)), filter) || strconv.Itoa(p.Pid) == filter
+}
+
+// compareProcs orders a before b (negative) in the natural direction of key.
+func compareProcs(a, b *sample.Process, key ProcSort) int {
+	switch key {
+	case ProcCPU:
+		return cmp.Compare(b.CPUPercent, a.CPUPercent)
+	case ProcMem:
+		return cmp.Compare(b.RSS, a.RSS)
+	case ProcPID:
+		return cmp.Compare(a.Pid, b.Pid)
+	case ProcIO:
+		return cmp.Compare(b.ReadRate+b.WriteRate, a.ReadRate+a.WriteRate)
+	case ProcName:
+		return strings.Compare(procCommand(a), procCommand(b))
+	}
+	return 0
+}
+
+// ProcCols returns the columns of the process table.
+func ProcCols() []Col {
+	return []Col{
+		{Title: "PID", Width: 7, Right: true},
+		{Title: "NSPID", Width: 6, Right: true, Prio: 4},
+		{Title: "UID", Width: 6, Right: true, Prio: 3},
+		{Title: "S", Width: 1},
+		{Title: "CPU%", Width: 6, Right: true},
+		{Title: "RSS", Width: 6, Right: true},
+		{Title: "THR", Width: 4, Right: true, Prio: 5},
+		{Title: "READ/s", Width: 7, Right: true, Prio: 6},
+		{Title: "WRITE/s", Width: 7, Right: true, Prio: 6},
+		{Title: "COMMAND", Width: 20, Flex: true},
+	}
+}
+
+// Grid returns the cells of a process row for ProcCols.
+func (r *ProcRow) Grid() []Cell {
+	p := r.P
+	var nspid, uid, cpu, read, write string
+	if p.NSPid != 0 {
+		nspid = strconv.Itoa(p.NSPid)
+	}
+	if p.UID != -1 {
+		uid = strconv.Itoa(p.UID)
+	}
+	if p.HasRates {
+		cpu = fmt.Sprintf("%.0f%%", p.CPUPercent)
+		if p.IOOK {
+			read, write = Bytes(p.ReadRate), Bytes(p.WriteRate)
+		}
+	}
+	command := Span{Text: Clean(p.Cmdline)}
+	if p.Cmdline == "" {
+		command = Span{"[" + Clean(p.Comm) + "]", Dim}
+	}
+	cell := Cell{command}
+	// Line styles an overlong cell like its first span, so there must not
+	// be an empty one.
+	if r.Prefix != "" {
+		cell = Cell{{Text: r.Prefix}, command}
+	}
+	return []Cell{
+		Text(strconv.Itoa(p.Pid)),
+		Text(nspid),
+		Text(uid),
+		Styled(Clean(string(rune(p.State))), procStateStyle(p.State)),
+		Text(cpu),
+		Text(Bytes(float64(p.RSS))),
+		Text(strconv.Itoa(p.Threads)),
+		Text(read),
+		Text(write),
+		cell,
+	}
+}
+
+func procStateStyle(state byte) Style {
+	switch state {
+	case 'R':
+		return Good
+	case 'Z':
+		return Bad
+	case 'D', 'T', 't':
+		return Warn
+	}
+	return Plain
+}

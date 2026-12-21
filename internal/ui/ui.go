@@ -1,4 +1,8 @@
 // Package ui is dop's interactive terminal interface.
+//
+// The interface is a stack of screens. At the bottom is one of the top-level
+// lists (containers, networks, volumes, images); drilling into a row pushes
+// a screen on top, and esc pops it again.
 package ui
 
 import (
@@ -8,337 +12,409 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/dpiegdon/dop/internal/batch"
 	"github.com/dpiegdon/dop/internal/table"
 )
 
 // SnapshotMsg delivers fresh data to the model.
 type SnapshotMsg table.Snapshot
 
+// Deps are the model's ways to reach outside of itself. Nil functions are
+// treated as doing nothing.
+type Deps struct {
+	// SetFocus names the container whose processes snapshots should
+	// carry, or "" for none.
+	SetFocus func(containerID string)
+	// InspectRaw fetches the daemon's inspect document of an object.
+	InspectRaw func(kind, id string) ([]byte, error)
+	// RefreshVolumeSizes starts a background computation of volume sizes.
+	RefreshVolumeSizes func()
+}
+
+// screen is one full-screen view.
+type screen interface {
+	// refresh recomputes the screen after new data, a resize or a change
+	// of its own settings.
+	refresh(m *Model)
+	// key handles one key press and says whether it used it.
+	key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd)
+	// capturing reports that the screen is taking text input, so that no
+	// key may be interpreted as a global command.
+	capturing() bool
+	// title is the first line of the screen, header the column titles
+	// ("" for none), help the key hints in the last line.
+	title(m *Model) string
+	header(m *Model) string
+	help(m *Model) string
+	// lines returns up to height body lines, each at most m.width cells
+	// wide, already styled.
+	lines(m *Model, height int) []string
+}
+
+// messageHandler is implemented by screens that wait for asynchronous
+// results.
+type messageHandler interface {
+	message(m *Model, msg tea.Msg)
+}
+
+// closer is implemented by screens that must clean up when popped.
+type closer interface {
+	close(m *Model)
+}
+
 var (
 	styleTitle    = lipgloss.NewStyle().Bold(true)
 	styleHeader   = lipgloss.NewStyle().Bold(true).Reverse(true)
-	styleGroup    = lipgloss.NewStyle().Bold(true)
-	styleDim      = lipgloss.NewStyle().Faint(true)
 	styleSelected = lipgloss.NewStyle().Reverse(true)
-	styleOK       = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-	styleWarn     = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	styleBad      = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	styles        = map[table.Style]lipgloss.Style{
+		table.Dim:  lipgloss.NewStyle().Faint(true),
+		table.Bold: lipgloss.NewStyle().Bold(true),
+		table.Good: lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
+		table.Warn: lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
+		table.Bad:  lipgloss.NewStyle().Foreground(lipgloss.Color("1")),
+	}
 )
+
+func styled(st table.Style, s string) string { return styles[st].Render(s) }
+
+// view identifies a top-level list.
+type view int
 
 const (
-	barWidth = 5
-	helpText = "↑↓ move  space fold  < > sort  i invert  / filter  t tree  o running only  q quit"
+	viewContainers view = iota
+	viewNetworks
+	viewVolumes
+	viewImages
+	numViews
 )
 
-// Model is the bubbletea model of the container table.
-type Model struct {
-	snap table.Snapshot
-	opts table.Options
-	rows []table.Row
+var viewNames = [numViews]string{"containers", "networks", "volumes", "images"}
 
-	// Once the user has moved it, the cursor follows a row by key, so it
-	// stays on the same container while rows are re-sorted underneath it.
-	// Until then cursorKey is empty and the cursor stays on the top row.
-	cursorKey string
-	cursor    int
-	offset    int
+// Model is the bubbletea model.
+type Model struct {
+	deps Deps
+	snap table.Snapshot
 
 	width, height int
-	filtering     bool // typing into the filter
+
+	current view
+	bases   [numViews]screen
+	stack   []screen
+
+	showEvents bool
+	recentIDs  map[string]bool // containers with a recent event
 }
 
-// New returns a model starting with opts.
-func New(opts table.Options) Model {
-	if opts.Collapsed == nil {
-		opts.Collapsed = map[string]bool{}
-	}
-	return Model{opts: opts, width: 120, height: 30}
+// New returns a model whose container list starts with opts.
+func New(opts table.Options, deps Deps) Model {
+	m := Model{deps: deps, width: 120, height: 30}
+	m.bases[viewContainers] = newContainers(opts)
+	m.bases[viewNetworks] = newNetworks()
+	m.bases[viewVolumes] = newVolumes()
+	m.bases[viewImages] = newImages()
+	return m
 }
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd { return nil }
+
+// top returns the screen in front.
+func (m *Model) top() screen {
+	if n := len(m.stack); n > 0 {
+		return m.stack[n-1]
+	}
+	return m.bases[m.current]
+}
+
+// push puts s in front.
+func (m *Model) push(s screen) {
+	m.stack = append(m.stack, s)
+	s.refresh(m)
+}
+
+// pop removes the screen in front; the bottom one stays.
+func (m *Model) pop() {
+	n := len(m.stack)
+	if n == 0 {
+		return
+	}
+	if c, ok := m.stack[n-1].(closer); ok {
+		c.close(m)
+	}
+	m.stack = m.stack[:n-1]
+	m.top().refresh(m)
+}
+
+// show switches to a top-level list, leaving whatever was drilled into.
+func (m *Model) show(v view) {
+	for len(m.stack) > 0 {
+		m.pop()
+	}
+	m.current = v
+	if v == viewVolumes && m.deps.RefreshVolumeSizes != nil {
+		m.deps.RefreshVolumeSizes()
+	}
+	m.top().refresh(m)
+}
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.rebuild()
+		m.top().refresh(&m)
 	case SnapshotMsg:
 		m.snap = table.Snapshot(msg)
-		m.rebuild()
+		m.observe()
+		m.top().refresh(&m)
 	case tea.KeyMsg:
 		// Keys typed or pasted quickly arrive as one message holding
 		// several runes; handle them one by one, since an earlier one
 		// may change what a later one means (such as "/" before text).
 		if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 && !msg.Alt {
-			var cmd tea.Cmd
 			for _, r := range msg.Runes {
-				m, cmd = m.oneKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-				if cmd != nil {
+				if cmd := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}); cmd != nil {
 					return m, cmd
 				}
 			}
 			return m, nil
 		}
-		return m.oneKey(msg)
+		return m, m.key(msg)
+	default:
+		for _, s := range m.stack {
+			if h, ok := s.(messageHandler); ok {
+				h.message(&m, msg)
+			}
+		}
 	}
 	return m, nil
 }
 
-func (m Model) oneKey(msg tea.KeyMsg) (Model, tea.Cmd) {
-	if m.filtering {
-		m.filterKey(msg)
-		return m, nil
+func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
+	top := m.top()
+	if used, cmd := top.key(m, msg); used || top.capturing() {
+		return cmd
 	}
-	return m.key(msg)
-}
-
-func (m *Model) filterKey(msg tea.KeyMsg) {
-	switch msg.Type {
-	case tea.KeyEnter:
-		m.filtering = false
-	case tea.KeyEsc, tea.KeyCtrlC:
-		m.filtering = false
-		m.opts.Filter = ""
-	case tea.KeyBackspace:
-		if r := []rune(m.opts.Filter); len(r) > 0 {
-			m.opts.Filter = string(r[:len(r)-1])
-		}
-	case tea.KeyRunes, tea.KeySpace:
-		m.opts.Filter += string(msg.Runes)
-	}
-	m.rebuild()
-}
-
-func (m Model) key(msg tea.KeyMsg) (Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
-		return m, tea.Quit
-	case "up", "k":
-		m.move(-1)
-	case "down", "j":
-		m.move(1)
-	case "pgup":
-		m.move(-m.bodyHeight())
-	case "pgdown":
-		m.move(m.bodyHeight())
-	case "home", "g":
-		m.move(-len(m.rows))
-	case "end", "G":
-		m.move(len(m.rows))
-	case " ", "enter":
-		// Folding works from a container row too: it folds its project.
-		if m.cursor < len(m.rows) && !m.opts.Flat {
-			r := m.rows[m.cursor]
-			m.opts.Collapsed[r.Group] = !m.opts.Collapsed[r.Group]
-			m.cursorKey = "g:" + r.Group
-		}
-	case ">", ".":
-		m.opts.Sort = m.opts.Sort.Next()
-	case "<", ",":
-		m.opts.Sort = m.opts.Sort.Prev()
-	case "i":
-		m.opts.Reverse = !m.opts.Reverse
-	case "t":
-		m.opts.Flat = !m.opts.Flat
-	case "o":
-		m.opts.RunningOnly = !m.opts.RunningOnly
-	case "/":
-		m.filtering = true
-	case "esc":
-		m.opts.Filter = ""
+		return tea.Quit
+	case "esc", "backspace", "left", "h":
+		m.pop()
+	case "1", "2", "3", "4":
+		m.show(view(msg.Runes[0] - '1'))
+	case "tab":
+		m.show((m.current + 1) % numViews)
+	case "shift+tab":
+		m.show((m.current + numViews - 1) % numViews)
+	case "e":
+		m.showEvents = !m.showEvents
+		m.top().refresh(m)
 	}
-	m.rebuild()
-	return m, nil
+	return nil
 }
 
-func (m *Model) move(delta int) {
-	if len(m.rows) == 0 {
-		return
+// eventLines is the height of the event pane including its header.
+func (m *Model) eventLines() int {
+	if !m.showEvents {
+		return 0
 	}
-	m.cursor = min(max(m.cursor+delta, 0), len(m.rows)-1)
-	m.cursorKey = m.rows[m.cursor].Key
+	n := min(max(m.height/3, 4), m.height-6)
+	if n < 2 {
+		return 0 // no room for the header and at least one event
+	}
+	return n
 }
 
-// bodyHeight is the number of table rows that fit: the screen minus title,
-// column header and footer, and minus the error line when there is one.
+// bodyHeight is the number of lines a screen's body gets: everything but
+// the title, column header, footer, and the error line and event pane when
+// they are shown.
 func (m *Model) bodyHeight() int {
-	h := m.height - 3
+	h := m.height - 2 - m.eventLines()
+	if m.top().header(m) != "" {
+		h--
+	}
 	if m.snap.Err != nil {
 		h--
 	}
 	return max(h, 1)
 }
 
-func (m *Model) rebuild() {
-	m.rows = table.Build(m.snap, m.opts)
-	found := false
-	for i := range m.rows {
-		if m.rows[i].Key == m.cursorKey {
-			m.cursor, found = i, true
-			break
-		}
-	}
-	if !found {
-		// The row under the cursor is gone, or the cursor is not
-		// following a row yet; stay at the same position.
-		m.cursor = min(m.cursor, max(len(m.rows)-1, 0))
-		if len(m.rows) > 0 && m.cursorKey != "" {
-			m.cursorKey = m.rows[m.cursor].Key
-		}
-	}
-	body := m.bodyHeight()
-	if m.cursor < m.offset {
-		m.offset = m.cursor
-	}
-	if m.cursor >= m.offset+body {
-		m.offset = m.cursor - body + 1
-	}
-	m.offset = max(min(m.offset, len(m.rows)-body), 0)
-}
-
 // View implements tea.Model.
 func (m Model) View() string {
+	top := m.top()
 	var b strings.Builder
-	b.WriteString(m.titleLine())
+	b.WriteString(styleTitle.Render(m.fit(top.title(&m))))
 	b.WriteByte('\n')
 	if m.snap.Err != nil {
-		b.WriteString(styleBad.Render(table.Pad(fmt.Sprintf("docker: %v (retrying)", m.snap.Err), m.width, false)))
+		b.WriteString(styled(table.Bad, m.fit(fmt.Sprintf("docker: %v (retrying)", m.snap.Err))))
 		b.WriteByte('\n')
 	}
-	nameWidth := table.NameWidth(m.width)
-	b.WriteString(styleHeader.Render(m.fit(table.Header(nameWidth))))
-	b.WriteByte('\n')
-
+	if h := top.header(&m); h != "" {
+		b.WriteString(styleHeader.Render(m.fit(h)))
+		b.WriteByte('\n')
+	}
 	body := m.bodyHeight()
-	for i := m.offset; i < m.offset+body; i++ {
-		if i < len(m.rows) {
-			b.WriteString(m.rowLine(&m.rows[i], nameWidth, i == m.cursor))
+	lines := top.lines(&m, body)
+	for i := 0; i < body; i++ {
+		if i < len(lines) {
+			b.WriteString(lines[i])
 		}
 		b.WriteByte('\n')
 	}
-	b.WriteString(m.footerLine())
+	for _, line := range m.eventPane() {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	b.WriteString(styled(table.Dim, m.fit(top.help(&m))))
 	return b.String()
 }
 
 // fit cuts or pads a plain line to the screen width.
 func (m *Model) fit(s string) string { return table.Pad(s, m.width, false) }
 
-func (m *Model) titleLine() string {
-	order := "↓"
-	if (m.opts.Sort == table.SortName) != m.opts.Reverse {
-		order = "↑"
-	}
-	s := fmt.Sprintf("dop  %s   sort: %s%s", batch.Summary(m.snap), m.opts.Sort, order)
-	if m.opts.RunningOnly {
-		s += "   running only"
-	}
-	return styleTitle.Render(m.fit(s))
-}
-
-func (m *Model) footerLine() string {
-	if m.filtering {
-		return m.fit("filter: " + m.opts.Filter + "█   (enter keep, esc clear)")
-	}
-	s := helpText
-	if m.opts.Filter != "" {
-		s = "filter: " + m.opts.Filter + " (esc clears)   " + s
-	}
-	return styleDim.Render(m.fit(s))
-}
-
-func (m *Model) rowLine(r *table.Row, nameWidth int, selected bool) string {
-	c := table.Format(r, m.snap.Time)
-	cpuFlag, memFlag := c.Flags()
+// row renders one table row; the selected one is drawn in a single style,
+// since colours inside a reversed line are unreadable on many terminals.
+func (m *Model) row(cols []table.Col, cells []table.Cell, base table.Style, selected bool) string {
 	if selected {
-		// A selected line is drawn in one style; colours inside a
-		// reversed line are unreadable on many terminals.
-		line := table.Line(&c, nameWidth,
-			plainBar(c.CPUFrac, c.CPULimit, cpuFlag), plainBar(c.MemFrac, c.MemLimit, memFlag))
-		return styleSelected.Render(m.fit(line))
+		return styleSelected.Render(m.fit(table.Line(cols, cells, table.Plain, nil)))
 	}
-	if m.width < table.MinWidth || c.Dim {
-		line := m.fit(table.Line(&c, nameWidth,
-			plainBar(c.CPUFrac, c.CPULimit, cpuFlag), plainBar(c.MemFrac, c.MemLimit, memFlag)))
-		if c.Dim {
-			return styleDim.Render(line)
+	return table.Line(cols, cells, base, styled)
+}
+
+// tabs names the top-level lists with the current one marked, for titles.
+func (m *Model) tabs() string {
+	parts := make([]string, numViews)
+	for v := range numViews {
+		parts[v] = fmt.Sprintf("%d %s", v+1, viewNames[v])
+		if v == m.current {
+			parts[v] = "[" + parts[v] + "]"
 		}
-		return line
 	}
-
-	// Coloured cells contain escape sequences, so they are padded here
-	// rather than by table.Line. The line cannot be cut afterwards, which
-	// is why terminals narrower than the table get the plain form above.
-	name := table.Pad(c.Name, nameWidth, false)
-	if r.Kind == table.RowGroup {
-		name = styleGroup.Render(name)
-	}
-	cells := []string{
-		name,
-		table.Pad(c.State, table.WState, false),
-		healthStyle(c.Health).Render(table.Pad(c.Health, table.WHealth, false)),
-		table.Pad(c.CPU, table.WCPU, true),
-		colourBar(c.CPUFrac, c.CPULimit, cpuFlag),
-		table.Pad(c.Mem, table.WMem, true),
-		colourBar(c.MemFrac, c.MemLimit, memFlag),
-		table.Pad(c.Net, table.WRatePair, true),
-		table.Pad(c.Disk, table.WRatePair, true),
-		table.Pad(c.Pids, table.WPids, true),
-	}
-	return strings.Join(cells, " ")
+	return strings.Join(parts, " ")
 }
 
-func healthStyle(health string) lipgloss.Style {
-	switch health {
-	case "healthy":
-		return styleOK
-	case "starting":
-		return styleWarn
-	case "unhealthy":
-		return styleBad
-	}
-	return lipgloss.NewStyle()
+// list is the cursor of a scrolling list. Once the user has moved it, it
+// follows a row by key, so it stays on the same item while rows are
+// re-sorted underneath it. Until then key is empty and the cursor stays on
+// the top row.
+type list struct {
+	key    string
+	cursor int
+	offset int
+	keys   []string
 }
 
-// bar draws usage against a limit as filled and empty blocks.
-func bar(frac float64) (filled, empty string) {
-	n := int(frac*barWidth + 0.5)
-	n = min(max(n, 0), barWidth)
-	if n == 0 && frac > 0 {
-		n = 1
+// sync adopts the new row keys and keeps the cursor visible in height lines.
+func (l *list) sync(keys []string, height int) {
+	l.keys = keys
+	found := false
+	if l.key != "" {
+		for i, k := range keys {
+			if k == l.key {
+				l.cursor, found = i, true
+				break
+			}
+		}
 	}
-	return strings.Repeat("█", n), strings.Repeat("░", barWidth-n)
+	if !found {
+		// The row under the cursor is gone, or the cursor is not
+		// following a row yet; stay at the same position.
+		l.cursor = min(l.cursor, max(len(keys)-1, 0))
+		if len(keys) > 0 && l.key != "" {
+			l.key = keys[l.cursor]
+		}
+	}
+	if l.cursor < l.offset {
+		l.offset = l.cursor
+	}
+	if l.cursor >= l.offset+height {
+		l.offset = l.cursor - height + 1
+	}
+	l.offset = max(min(l.offset, len(keys)-height), 0)
 }
 
-func plainBar(frac float64, limit, flag string) string {
-	if limit == "" {
-		return flag
+// move shifts the cursor by delta rows.
+func (l *list) move(delta int) {
+	if len(l.keys) == 0 {
+		return
 	}
-	if frac < 0 {
-		return strings.TrimSpace(strings.Repeat(" ", barWidth+1) + limit + " " + flag)
-	}
-	filled, empty := bar(frac)
-	return strings.TrimRight(filled+empty+" "+limit+" "+flag, " ")
+	l.cursor = min(max(l.cursor+delta, 0), len(l.keys)-1)
+	l.key = l.keys[l.cursor]
 }
 
-func colourBar(frac float64, limit, flag string) string {
-	flagCell := styleBad.Render(flag)
-	if limit == "" {
-		return flagCell + strings.Repeat(" ", table.WLimit-len(flag))
+// follow puts the cursor on the row with the given key at the next sync.
+func (l *list) follow(key string) { l.key = key }
+
+// selected returns the key under the cursor, or "".
+func (l *list) selected() string {
+	if l.cursor < len(l.keys) {
+		return l.keys[l.cursor]
 	}
-	rest := table.Pad(limit, table.WLimit-barWidth-3, false) + " " + flagCell + strings.Repeat(" ", 1-len(flag))
-	if frac < 0 {
-		return strings.Repeat(" ", barWidth+1) + rest
+	return ""
+}
+
+// navigate handles the movement keys shared by all lists.
+func (l *list) navigate(msg tea.KeyMsg, page int) bool {
+	switch msg.String() {
+	case "up", "k":
+		l.move(-1)
+	case "down", "j":
+		l.move(1)
+	case "pgup":
+		l.move(-page)
+	case "pgdown":
+		l.move(page)
+	case "home", "g":
+		l.move(-len(l.keys))
+	case "end", "G":
+		l.move(len(l.keys))
+	default:
+		return false
 	}
-	style := styleOK
+	return true
+}
+
+// filter is a one-line text input for filtering a list.
+type filter struct {
+	text   string
+	typing bool
+}
+
+// key handles a key press while typing, and "/" and esc otherwise.
+func (f *filter) key(msg tea.KeyMsg) bool {
+	if !f.typing {
+		switch {
+		case msg.String() == "/":
+			f.typing = true
+		case msg.Type == tea.KeyEsc && f.text != "":
+			f.text = ""
+		default:
+			return false
+		}
+		return true
+	}
+	switch msg.Type {
+	case tea.KeyEnter:
+		f.typing = false
+	case tea.KeyEsc, tea.KeyCtrlC:
+		f.typing = false
+		f.text = ""
+	case tea.KeyBackspace:
+		if r := []rune(f.text); len(r) > 0 {
+			f.text = string(r[:len(r)-1])
+		}
+	case tea.KeyRunes, tea.KeySpace:
+		f.text += string(msg.Runes)
+	}
+	return true
+}
+
+// help prefixes the key hints with the filter's state.
+func (f *filter) help(hints string) string {
 	switch {
-	case frac >= 0.9:
-		style = styleBad
-	case frac >= 0.7:
-		style = styleWarn
+	case f.typing:
+		return "filter: " + f.text + "█   (enter keep, esc clear)"
+	case f.text != "":
+		return "filter: " + f.text + " (esc clears)   " + hints
 	}
-	filled, empty := bar(frac)
-	return style.Render(filled) + styleDim.Render(empty) + " " + rest
+	return hints
 }

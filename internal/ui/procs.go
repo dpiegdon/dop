@@ -1,0 +1,155 @@
+package ui
+
+import (
+	"fmt"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dpiegdon/dop/internal/table"
+)
+
+// procs lists the processes inside one container.
+type procs struct {
+	id      string
+	name    string // last known, to keep the title when the container goes away
+	focused bool   // the collector was asked for this container's processes
+
+	entry *table.Entry // nil when the container is gone
+	// notice explains why there are no rows to show, "" when there are.
+	notice string
+
+	opts   table.ProcOptions
+	rows   []table.ProcRow
+	cols   []table.Col
+	list   list
+	filter filter
+}
+
+func newProcs(containerID string) screen {
+	return &procs{id: containerID, name: containerID[:min(len(containerID), 12)]}
+}
+
+func (s *procs) refresh(m *Model) {
+	if !s.focused {
+		s.focused = true
+		setFocus(m, s.id)
+	}
+	s.entry = nil
+	for i := range m.snap.Entries {
+		if e := &m.snap.Entries[i]; e.C.ID == s.id {
+			s.entry = e
+			s.name = e.C.Name
+			break
+		}
+	}
+	s.rows = nil
+	s.notice = s.unavailable(m)
+	if s.notice != "" {
+		return
+	}
+	s.opts.Filter = s.filter.text
+	s.rows = table.BuildProcs(m.snap.Procs, s.opts)
+	s.cols = table.Fit(table.ProcCols(), m.width)
+	keys := make([]string, len(s.rows))
+	for i := range s.rows {
+		keys[i] = s.rows[i].Key
+	}
+	s.list.sync(keys, m.bodyHeight())
+}
+
+// unavailable says why the snapshot has no process list, "" if it has one.
+func (s *procs) unavailable(m *Model) string {
+	switch {
+	case s.entry == nil:
+		return "container is gone"
+	case !s.entry.C.Running():
+		return "container is not running"
+	case m.snap.ProcsFor != s.id:
+		return "loading…"
+	case !m.snap.ProcsOK:
+		return "process list is not available for this container (its cgroup could not be read)"
+	}
+	return ""
+}
+
+func (s *procs) close(m *Model) { setFocus(m, "") }
+
+func setFocus(m *Model, containerID string) {
+	if m.deps.SetFocus != nil {
+		m.deps.SetFocus(containerID)
+	}
+}
+
+func (s *procs) capturing() bool { return s.filter.typing }
+
+func (s *procs) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
+	used := true
+	switch {
+	case s.filter.key(msg):
+	case s.list.navigate(msg, m.bodyHeight()):
+	default:
+		switch msg.String() {
+		case "i":
+			m.push(newDetail("container", s.id))
+			return true, nil
+		case ">", ".":
+			s.opts.Sort = s.opts.Sort.Next()
+		case "<", ",":
+			s.opts.Sort = s.opts.Sort.Prev()
+		case "r":
+			s.opts.Reverse = !s.opts.Reverse
+		case "t":
+			s.opts.Tree = !s.opts.Tree
+		default:
+			used = false
+		}
+	}
+	if used {
+		s.refresh(m)
+	}
+	return used, nil
+}
+
+func (s *procs) title(m *Model) string {
+	t := fmt.Sprintf("dop  %s  processes", s.name)
+	if s.notice == "" {
+		t += fmt.Sprintf("   %d processes", len(m.snap.Procs))
+	}
+	if s.entry != nil && s.entry.M.OK {
+		if s.entry.M.HasRates {
+			t += fmt.Sprintf("   CPU %.0f%%", s.entry.M.CPUPercent)
+		}
+		t += "   MEM " + table.Bytes(float64(s.entry.M.MemUsage))
+	}
+	order := "↓"
+	if (s.opts.Sort == table.ProcPID || s.opts.Sort == table.ProcName) != s.opts.Reverse {
+		order = "↑"
+	}
+	t += fmt.Sprintf("   sort: %s%s", s.opts.Sort, order)
+	if s.opts.Tree {
+		t += "   tree"
+	}
+	return t
+}
+
+func (s *procs) header(*Model) string {
+	if s.notice != "" {
+		return ""
+	}
+	return table.HeaderLine(s.cols)
+}
+
+func (s *procs) help(*Model) string {
+	return s.filter.help("↑↓ move  < > sort  r reverse  t tree  / filter  i inspect  esc back  q quit")
+}
+
+func (s *procs) lines(m *Model, height int) []string {
+	if s.notice != "" {
+		return []string{styled(table.Dim, m.fit(s.notice))}
+	}
+	var out []string
+	for i := s.list.offset; i < len(s.rows) && len(out) < height; i++ {
+		out = append(out, m.row(s.cols, s.rows[i].Grid(), table.Plain, i == s.list.cursor))
+	}
+	return out
+}

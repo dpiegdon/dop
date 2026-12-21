@@ -4,29 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/mattn/go-runewidth"
 )
-
-// Column widths shared by the TUI and the batch output. The name column
-// takes whatever is left.
-const (
-	WState    = 15
-	WHealth   = 9
-	WCPU      = 6
-	WLimit    = 13
-	WMem      = 6
-	WRatePair = 11
-	WPids     = 8
-	MinName   = 16
-)
-
-// fixedWidth is the width of everything but the name column, including the
-// nine separating spaces.
-const fixedWidth = WState + WHealth + WCPU + WLimit + WMem + WLimit + 2*WRatePair + WPids + 9
-
-// MinWidth is the narrowest table that shows every column.
-const MinWidth = fixedWidth + MinName
 
 // Cells holds the formatted text of one row, column by column.
 type Cells struct {
@@ -38,6 +16,7 @@ type Cells struct {
 	CPUFrac, MemFrac float64 // usage as a fraction of the limit, -1 without one
 	Throttled, OOM   bool
 	Dim              bool // not running: nothing to measure
+	Group            bool // project or service row
 }
 
 // Format returns the text of row at time now.
@@ -45,6 +24,7 @@ func Format(r *Row, now time.Time) Cells {
 	m := &r.Metrics
 	c := Cells{Name: treeName(r), CPUFrac: -1, MemFrac: -1}
 	if r.Kind == RowGroup {
+		c.Group = true
 		c.State = fmt.Sprintf("%d/%d up", r.Running, r.Total)
 		c.Health = r.Health
 	} else {
@@ -89,17 +69,28 @@ func Format(r *Row, now time.Time) Cells {
 }
 
 func treeName(r *Row) string {
-	switch {
-	case r.Kind == RowGroup && r.Collapsed:
-		return "▶ " + r.Name
-	case r.Kind == RowGroup:
-		return "▼ " + r.Name
-	case r.Depth == 0:
-		return r.Name
-	case r.Last:
-		return "  └ " + r.Name
+	name := r.Name
+	if r.Kind == RowGroup {
+		if r.Collapsed {
+			name = "▶ " + name
+		} else {
+			name = "▼ " + name
+		}
 	}
-	return "  ├ " + r.Name
+	if r.Depth == 0 {
+		return name
+	}
+	branch := "├ "
+	if r.Last {
+		branch = "└ "
+	}
+	if r.Depth == 1 {
+		return "  " + branch + name
+	}
+	if r.ParentLast {
+		return "      " + branch + name
+	}
+	return "  │   " + branch + name
 }
 
 // State describes a container's lifecycle state in a few characters.
@@ -159,55 +150,6 @@ func trimFloat(f float64) string {
 	return strings.TrimSuffix(s, ".")
 }
 
-// Pad fits s into exactly width terminal cells, truncating with an ellipsis
-// or padding with spaces; right aligns when right is set.
-func Pad(s string, width int, right bool) string {
-	if width <= 0 {
-		return ""
-	}
-	if runewidth.StringWidth(s) > width {
-		s = runewidth.Truncate(s, width, "…")
-	}
-	if right {
-		return runewidth.FillLeft(s, width)
-	}
-	return runewidth.FillRight(s, width)
-}
-
-// NameWidth returns the width of the name column in a table total cells wide.
-func NameWidth(total int) int {
-	if w := total - fixedWidth; w > MinName {
-		return w
-	}
-	return MinName
-}
-
-// Header returns the column titles laid out like Line.
-func Header(nameWidth int) string {
-	return join(nameWidth, "NAME", "STATE", "HEALTH", "CPU%", "CPU/LIMIT", "MEM", "MEM/LIMIT", "NET rx/tx", "DISK r/w", "PIDS")
-}
-
-// Line lays out one row; cpuLimit and memLimit are the already rendered
-// limit cells, which differ between the TUI (bars) and batch output (text).
-func Line(c *Cells, nameWidth int, cpuLimit, memLimit string) string {
-	return join(nameWidth, c.Name, c.State, c.Health, c.CPU, cpuLimit, c.Mem, memLimit, c.Net, c.Disk, c.Pids)
-}
-
-func join(nameWidth int, name, state, health, cpu, cpuLimit, mem, memLimit, net, disk, pids string) string {
-	return strings.Join([]string{
-		Pad(name, nameWidth, false),
-		Pad(state, WState, false),
-		Pad(health, WHealth, false),
-		Pad(cpu, WCPU, true),
-		Pad(cpuLimit, WLimit, false),
-		Pad(mem, WMem, true),
-		Pad(memLimit, WLimit, false),
-		Pad(net, WRatePair, true),
-		Pad(disk, WRatePair, true),
-		Pad(pids, WPids, true),
-	}, " ")
-}
-
 // LimitText renders usage against a limit as plain text, like "31% of 2"
 // with an optional one-character flag appended.
 func LimitText(frac float64, limit, flag string) string {
@@ -236,4 +178,82 @@ func (c *Cells) Flags() (cpu, mem string) {
 		mem = "!"
 	}
 	return cpu, mem
+}
+
+// ContainerCols returns the columns of the container table.
+func ContainerCols() []Col {
+	return []Col{
+		{Title: "NAME", Width: 16, Flex: true},
+		{Title: "STATE", Width: 15},
+		{Title: "HEALTH", Width: 9, Prio: 1},
+		{Title: "CPU%", Width: 6, Right: true},
+		{Title: "CPU/LIMIT", Width: 13, Prio: 2},
+		{Title: "HISTORY", Width: SparkWidth, Prio: 7},
+		{Title: "MEM", Width: 6, Right: true},
+		{Title: "MEM/LIMIT", Width: 13, Prio: 3},
+		{Title: "NET rx/tx", Width: 11, Right: true, Prio: 5},
+		{Title: "DISK r/w", Width: 11, Right: true, Prio: 6},
+		{Title: "PIDS", Width: 8, Right: true, Prio: 4},
+	}
+}
+
+// SparkWidth is the number of samples in a CPU history sparkline.
+const SparkWidth = 8
+
+// Grid returns the cells of a container row for ContainerCols. With bars the
+// limit columns draw usage bars, otherwise percentages as text. history is
+// the row's recent CPU usage, oldest first.
+func (c *Cells) Grid(bars bool, history []float64) []Cell {
+	name := Text(c.Name)
+	if c.Group {
+		name = Styled(c.Name, Bold)
+	}
+	cpuFlag, memFlag := c.Flags()
+	return []Cell{
+		name,
+		Text(c.State),
+		Styled(c.Health, healthStyle(c.Health)),
+		Text(c.CPU),
+		limitCell(bars, c.CPUFrac, c.CPULimit, cpuFlag),
+		Styled(Sparkline(history, 10), Dim),
+		Text(c.Mem),
+		limitCell(bars, c.MemFrac, c.MemLimit, memFlag),
+		Text(c.Net),
+		Text(c.Disk),
+		Text(c.Pids),
+	}
+}
+
+func healthStyle(health string) Style {
+	switch health {
+	case "healthy":
+		return Good
+	case "starting":
+		return Warn
+	case "unhealthy":
+		return Bad
+	}
+	return Plain
+}
+
+func limitCell(bars bool, frac float64, limit, flag string) Cell {
+	if !bars {
+		return Text(LimitText(frac, limit, flag))
+	}
+	var cell Cell
+	switch {
+	case limit == "":
+	case frac < 0:
+		cell = Cell{{Text: strings.Repeat(" ", BarWidth+1) + limit}}
+	default:
+		filled, empty := Bar(frac)
+		cell = Cell{{filled, Level(frac)}, {empty, Dim}, {" " + limit, Plain}}
+	}
+	if flag != "" {
+		if len(cell) > 0 {
+			flag = " " + flag
+		}
+		cell = append(cell, Span{flag, Bad})
+	}
+	return cell
 }

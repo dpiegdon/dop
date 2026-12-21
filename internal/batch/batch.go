@@ -20,8 +20,12 @@ func Summary(snap table.Snapshot) string {
 			running++
 		}
 	}
-	return fmt.Sprintf("%d containers (%d running)   CPU %.1f of %d cores   MEM %s/%s",
-		len(snap.Entries), running, snap.Host.CPUPercent/100, snap.Host.CPUs,
+	counts := fmt.Sprintf("%d containers (%d running)", len(snap.Entries), running)
+	if snap.Fallback {
+		// The stats API does not report host usage, only its size.
+		return fmt.Sprintf("%s   %d cores   %s RAM", counts, snap.Host.CPUs, table.Bytes(float64(snap.Host.MemTotal)))
+	}
+	return fmt.Sprintf("%s   CPU %.1f of %d cores   MEM %s/%s", counts, snap.Host.CPUPercent/100, snap.Host.CPUs,
 		table.Bytes(float64(snap.Host.MemUsed)), table.Bytes(float64(snap.Host.MemTotal)))
 }
 
@@ -32,17 +36,19 @@ func Write(w io.Writer, snap table.Snapshot, opts table.Options) error {
 	if snap.Err != nil {
 		fmt.Fprintf(&b, "error: %v\n", snap.Err)
 	}
-	nameWidth := table.NameWidth(Width)
-	b.WriteString(strings.TrimRight(table.Header(nameWidth), " "))
+	cols := table.ContainerCols()
+	for i := range cols {
+		if cols[i].Title == "HISTORY" {
+			cols[i].Width = 0 // a single reading has no history
+		}
+	}
+	cols = table.Fit(cols, Width)
+	b.WriteString(strings.TrimRight(table.HeaderLine(cols), " "))
 	b.WriteByte('\n')
 	rows := table.Build(snap, opts)
 	for i := range rows {
 		c := table.Format(&rows[i], snap.Time)
-		cpuFlag, memFlag := c.Flags()
-		line := table.Line(&c, nameWidth,
-			table.LimitText(c.CPUFrac, c.CPULimit, cpuFlag),
-			table.LimitText(c.MemFrac, c.MemLimit, memFlag))
-		b.WriteString(strings.TrimRight(line, " "))
+		b.WriteString(strings.TrimRight(table.Line(cols, c.Grid(false, nil), table.Plain, nil), " "))
 		b.WriteByte('\n')
 	}
 	b.WriteByte('\n')
