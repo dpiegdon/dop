@@ -11,7 +11,8 @@
     "agent",
     "ready"
   ],
+  "owner": "claude",
   "priority": 2,
   "title": "Dev fake daemon and cgroup tree for testing without Docker",
-  "updated_at": "2026-12-21T21:51:12+00:00"
+  "updated_at": "2026-12-21T22:06:45+00:00"
 }
