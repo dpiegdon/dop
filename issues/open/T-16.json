@@ -1,0 +1,13 @@
+{
+  "body": "The one-line key hints are cut off on terminals narrower than about 120 columns, and the title line on fewer than about 125. Add a ? screen listing all keys per view and shorten the footer and title.",
+  "created_at": "2026-12-21T22:26:00+00:00",
+  "id": "T-16",
+  "labels": [
+    "feature",
+    "ux",
+    "agent"
+  ],
+  "priority": 3,
+  "title": "Help screen for keys",
+  "updated_at": "2026-12-21T22:26:00+00:00"
+}
