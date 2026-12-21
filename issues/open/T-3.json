@@ -1,0 +1,13 @@
+{
+  "body": "Read cpu.stat, cpu.max, memory.current/max/stat/events, pids.current/max, io.stat from the container cgroup and /proc/PID/net/dev; compute rates between ticks. Locate the cgroup via /proc/PID/cgroup. Roots configurable for tests. Host totals from /proc/stat and /proc/meminfo.",
+  "created_at": "2026-12-21T21:51:12+00:00",
+  "id": "T-3",
+  "labels": [
+    "feature",
+    "agent",
+    "ready"
+  ],
+  "priority": 1,
+  "title": "cgroup v2 sampler for per-container metrics",
+  "updated_at": "2026-12-21T21:51:12+00:00"
+}
