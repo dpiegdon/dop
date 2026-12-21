@@ -173,8 +173,9 @@ func volume(name, dest string) fakedocker.Mount {
 	return fakedocker.Mount{Type: "volume", Name: name, Source: mountpoint(name), Destination: dest, RW: true}
 }
 
-func bind(source, dest string, rw bool) fakedocker.Mount {
-	return fakedocker.Mount{Type: "bind", Source: source, Destination: dest, RW: rw}
+// bind returns a read-only bind mount.
+func bind(source, dest string) fakedocker.Mount {
+	return fakedocker.Mount{Type: "bind", Source: source, Destination: dest}
 }
 
 func tmpfs(dest string) fakedocker.Mount {
@@ -205,7 +206,7 @@ var scenario = []spec{
 		Env:   []string{"NGINX_VERSION=1.27.3", "NGINX_HOST=shop.example.com", "BACKEND_API_KEY=k-51f0c2a9d7"},
 		Ports: []fakedocker.Port{tcp(80, "0.0.0.0", 8080), tcp(443, "0.0.0.0", 8443)},
 		Mounts: []fakedocker.Mount{
-			bind("/srv/shop/nginx.conf", "/etc/nginx/nginx.conf", false),
+			bind("/srv/shop/nginx.conf", "/etc/nginx/nginx.conf"),
 			tmpfs("/var/cache/nginx"),
 		},
 		Nets:          []attachment{{"shop_default", "172.18.0.2"}, {"shop_backend", "172.19.0.2"}},
@@ -228,7 +229,7 @@ var scenario = []spec{
 		Env:      []string{"NGINX_VERSION=1.27.1", "NGINX_HOST=shop.example.com", "BACKEND_API_KEY=k-51f0c2a9d7"},
 		Ports:    []fakedocker.Port{tcp(80, "0.0.0.0", 8081), tcp(443, "0.0.0.0", 8444)},
 		Mounts: []fakedocker.Mount{
-			bind("/srv/shop/nginx.conf", "/etc/nginx/nginx.conf", false),
+			bind("/srv/shop/nginx.conf", "/etc/nginx/nginx.conf"),
 			tmpfs("/var/cache/nginx"),
 		},
 		Nets:          []attachment{{"shop_default", "172.18.0.3"}, {"shop_backend", "172.19.0.3"}},
@@ -302,7 +303,7 @@ var scenario = []spec{
 		},
 		Ports: []fakedocker.Port{tcp(9090, "127.0.0.1", 9090)},
 		Mounts: []fakedocker.Mount{
-			bind("/srv/monitoring/prometheus.yml", "/etc/prometheus/prometheus.yml", false),
+			bind("/srv/monitoring/prometheus.yml", "/etc/prometheus/prometheus.yml"),
 			volume("monitoring_prometheus-data", "/prometheus"),
 		},
 		Nets:          []attachment{{"monitoring_default", "172.20.0.2"}},
@@ -335,8 +336,8 @@ var scenario = []spec{
 			{NSpid: 1, UID: 65534, Args: []string{"/bin/node_exporter", "--path.procfs=/host/proc", "--path.sysfs=/host/sys", "--path.rootfs=/rootfs"}, CPU: 1, Mem: 1, IO: 1},
 		},
 		Mounts: []fakedocker.Mount{
-			bind("/", "/rootfs", false),
-			bind("/var/run/docker.sock", "/var/run/docker.sock", false),
+			bind("/", "/rootfs"),
+			bind("/var/run/docker.sock", "/var/run/docker.sock"),
 		},
 		RestartPolicy: "always",
 	},

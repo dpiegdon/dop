@@ -382,7 +382,9 @@ func portsJSON(ports []Port) (exposed map[string]any, bindings map[string][]map[
 		key := fmt.Sprintf("%d/%s", p.ContainerPort, p.Proto)
 		exposed[key] = struct{}{}
 		if p.HostPort == 0 {
-			bindings[key] = bindings[key] // null unless also published
+			if _, ok := bindings[key]; !ok {
+				bindings[key] = nil // null unless also published
+			}
 			continue
 		}
 		bindings[key] = append(bindings[key], map[string]any{
