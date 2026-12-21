@@ -7,7 +7,8 @@
     "ux",
     "agent"
   ],
+  "owner": "claude",
   "priority": 3,
   "title": "Adapt columns to narrow terminals",
-  "updated_at": "2026-12-21T22:06:45+00:00"
+  "updated_at": "2026-12-21T22:23:21+00:00"
 }
