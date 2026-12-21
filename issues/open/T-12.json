@@ -1,0 +1,16 @@
+{
+  "body": "Tree level project > service > container when a service has more than one replica, with a service aggregate row.",
+  "created_at": "2026-12-21T21:51:13+00:00",
+  "deps": [
+    "T-4"
+  ],
+  "id": "T-12",
+  "labels": [
+    "feature",
+    "ux",
+    "agent"
+  ],
+  "priority": 4,
+  "title": "Fold service replicas under a service row",
+  "updated_at": "2026-12-21T21:51:13+00:00"
+}
