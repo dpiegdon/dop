@@ -1,0 +1,12 @@
+{
+  "body": "Known gaps from T-9: bridges renamed with com.docker.network.bridge.name show no traffic (Network has no driver options); outdated-image detection compares references literally (docker.io/library/nginx does not match nginx:latest); traffic per container per network is not shown, only bridge totals; user names in the process view are numeric UIDs.",
+  "created_at": "2026-12-21T22:26:00+00:00",
+  "id": "T-19",
+  "labels": [
+    "feature",
+    "agent"
+  ],
+  "priority": 4,
+  "title": "Resource view gaps: custom bridge names, image reference matching, per-network container traffic",
+  "updated_at": "2026-12-21T22:26:00+00:00"
+}
