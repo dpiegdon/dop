@@ -1,0 +1,15 @@
+{
+  "body": "dop -b --json: one JSON document per sample.",
+  "created_at": "2026-12-21T21:51:13+00:00",
+  "deps": [
+    "T-5"
+  ],
+  "id": "T-11",
+  "labels": [
+    "feature",
+    "agent"
+  ],
+  "priority": 4,
+  "title": "JSON batch output",
+  "updated_at": "2026-12-21T21:51:13+00:00"
+}
