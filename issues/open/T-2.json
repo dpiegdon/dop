@@ -1,0 +1,13 @@
+{
+  "body": "Minimal HTTP client over the unix socket (list, inspect, events). In-memory container store kept current from the event stream, with resync on reconnect. No dependency on the official Docker client module. Tested against a fake daemon.",
+  "created_at": "2026-12-21T21:51:12+00:00",
+  "id": "T-2",
+  "labels": [
+    "feature",
+    "agent",
+    "ready"
+  ],
+  "priority": 1,
+  "title": "Docker API client and container model with event updates",
+  "updated_at": "2026-12-21T21:51:12+00:00"
+}
