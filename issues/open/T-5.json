@@ -1,0 +1,17 @@
+{
+  "body": "dop -b [-n N]: print the table as plain text N times, like top -b. JSON output is a follow-up.",
+  "created_at": "2026-12-21T21:51:12+00:00",
+  "deps": [
+    "T-2",
+    "T-3"
+  ],
+  "id": "T-5",
+  "labels": [
+    "feature",
+    "agent",
+    "ready"
+  ],
+  "priority": 2,
+  "title": "Batch output mode",
+  "updated_at": "2026-12-21T21:51:12+00:00"
+}
