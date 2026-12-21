@@ -1,0 +1,12 @@
+{
+  "body": "Found by reading, not reproduced:\n- Store.refresh ignores inspect errors other than 404: container stays stale until its next event.\n- Volume recreated under the same name during a size fetch can get the old size.\n- Metrics.Throttled repeats its value on a re-sample within 100ms.\n- Counter resets: sample zeroes both directions, statsapi and process rates each separately.\n- Coalesced key runes: keys after one that returns a command are dropped.\n- View key from a deep stack pops screens one by one, briefly focusing a closing network detail.\n- Title line is cut below about 125 columns.\n- cmd/dop has no tests (findContainer, newSource, flag checks).\n- Deps.InspectRaw takes kind as string; docker.Kind would remove conversions.",
+  "created_at": "2026-12-21T23:03:30+00:00",
+  "id": "T-26",
+  "labels": [
+    "bug",
+    "agent"
+  ],
+  "priority": 4,
+  "title": "Minor findings from the clean-up pass",
+  "updated_at": "2026-12-21T23:03:30+00:00"
+}
