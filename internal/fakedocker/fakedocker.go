@@ -42,17 +42,18 @@ type Container struct {
 
 // Daemon is a fake Docker daemon.
 type Daemon struct {
-	mu         sync.Mutex
-	containers map[string]Container
-	networks   map[string]Network
-	volumes    map[string]Volume
-	images     map[string]Image
-	requests   map[string]int
-	holds      map[string]chan struct{}
-	subs       map[chan []byte]struct{}
-	server     *http.Server
-	stats      statsState
-	logs       logState
+	mu          sync.Mutex
+	containers  map[string]Container
+	networks    map[string]Network
+	volumes     map[string]Volume
+	images      map[string]Image
+	requests    map[string]int
+	holds       map[string]chan struct{}
+	subs        map[chan []byte]struct{}
+	server      *http.Server
+	failInspect int
+	stats       statsState
+	logs        logState
 }
 
 // New returns a daemon with no containers, networks, volumes or images.
@@ -172,11 +173,26 @@ func (d *Daemon) list(w http.ResponseWriter, _ *http.Request) {
 	}))
 }
 
+// FailInspect makes the next n container inspect requests fail.
+func (d *Daemon) FailInspect(n int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failInspect = n
+}
+
 func (d *Daemon) inspect(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	d.mu.Lock()
 	c, found := d.containers[id]
+	fail := d.failInspect > 0
+	if fail {
+		d.failInspect--
+	}
 	d.mu.Unlock()
+	if fail {
+		http.Error(w, "inspect failed", http.StatusInternalServerError)
+		return
+	}
 	if !found {
 		notFound(w, "No such container: %s", id)
 		return

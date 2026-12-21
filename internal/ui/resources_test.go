@@ -145,7 +145,7 @@ func TestResourceEnterOpensDetail(t *testing.T) {
 }
 
 func TestResourceViewsNarrowAndQuit(t *testing.T) {
-	deps := Deps{InspectRaw: func(string, string) ([]byte, error) { return nil, nil }}
+	deps := Deps{InspectRaw: func(docker.Kind, string) ([]byte, error) { return nil, nil }}
 	for _, keys := range [][]string{
 		{"2"}, {"3"}, {"4"},
 		{"1", "down", "down", "i"}, {"1", "down", "down", "down", "i"}, {"2", "down", "down", "i"}, {"3", "down", "down", "i"},

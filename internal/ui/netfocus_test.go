@@ -60,7 +60,8 @@ func TestNetworkFocusFollowsScreens(t *testing.T) {
 	m.push(newDetail(docker.KindContainer, webID))
 	calls = nil
 	m = send(m, key("1"))
-	if n := len(calls); m.networkFocus != "" || n == 0 || calls[n-1] != "" {
-		t.Errorf("left a stack for a list: calls %q", calls)
+	// The network detail below is closed without getting the focus back.
+	if m.networkFocus != "" || len(calls) != 0 {
+		t.Errorf("left a stack for a list: focus %q, calls %q", m.networkFocus, calls)
 	}
 }

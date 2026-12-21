@@ -397,6 +397,20 @@ func TestVolumeSizes(t *testing.T) {
 
 	s.RefreshVolumeSizes(ctx)
 	waitFor(t, "second fetch", func() bool { return volumeSizes(s) == "a:1 b:20 c:30" })
+
+	// A volume removed and recreated during a fetch gets no size from it.
+	release = d.Hold("/system/df")
+	asked := d.Requests("/system/df")
+	s.RefreshVolumeSizes(ctx)
+	waitFor(t, "third size request", func() bool { return d.Requests("/system/df") > asked })
+	d.RemoveVolume("b")
+	waitFor(t, "removal during the fetch", func() bool { return volumeSizes(s) == "a:1 c:30" })
+	d.SetVolume(fakedocker.Volume{Name: "b", Size: 2}, "create")
+	waitFor(t, "recreation during the fetch", func() bool { return volumeSizes(s) == "a:1 b:-1 c:30" })
+	before := s.VolumeSizesAge()
+	release()
+	waitFor(t, "third fetch", func() bool { return s.VolumeSizesAge() < before })
+	check(t, "sizes after the fetch", volumeSizes(s), "a:1 b:-1 c:30")
 }
 
 // Sizes that arrive before the volumes are known must not be lost.

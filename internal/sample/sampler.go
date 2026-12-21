@@ -132,13 +132,13 @@ func (st *containerState) update(now time.Time, cur counters) {
 				r.throttled = cur.throttled - b.throttled
 			}
 		}
-		if b.ioOK && cur.ioOK && cur.rbytes >= b.rbytes && cur.wbytes >= b.wbytes {
-			r.diskRead = float64(cur.rbytes-b.rbytes) / secs
-			r.diskWrite = float64(cur.wbytes-b.wbytes) / secs
+		if b.ioOK && cur.ioOK {
+			r.diskRead = counterRate(b.rbytes, cur.rbytes, secs)
+			r.diskWrite = counterRate(b.wbytes, cur.wbytes, secs)
 		}
-		if b.netOK && cur.netOK && cur.rx >= b.rx && cur.tx >= b.tx {
-			r.netRx = float64(cur.rx-b.rx) / secs
-			r.netTx = float64(cur.tx-b.tx) / secs
+		if b.netOK && cur.netOK {
+			r.netRx = counterRate(b.rx, cur.rx, secs)
+			r.netTx = counterRate(b.tx, cur.tx, secs)
 		}
 	}
 	st.last = r

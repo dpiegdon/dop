@@ -152,8 +152,8 @@ func pressRaw(t *testing.T, m Model) (Model, tea.Cmd) {
 func TestRawJSON(t *testing.T) {
 	var asked []string
 	var fail error
-	deps := Deps{InspectRaw: func(kind, id string) ([]byte, error) {
-		asked = append(asked, kind+" "+id)
+	deps := Deps{InspectRaw: func(kind docker.Kind, id string) ([]byte, error) {
+		asked = append(asked, string(kind)+" "+id)
 		return []byte("{\n  \"Id\": \"" + id + "\",\n  \"Env\": \"TOKEN=hunter2\"\n}\n"), fail
 	}}
 
@@ -197,7 +197,7 @@ func TestRawJSONWithoutDeps(t *testing.T) {
 }
 
 func TestRawJSONScrolls(t *testing.T) {
-	deps := Deps{InspectRaw: func(string, string) ([]byte, error) {
+	deps := Deps{InspectRaw: func(docker.Kind, string) ([]byte, error) {
 		return []byte("first" + strings.Repeat("\nx", 100) + "\nlast"), nil
 	}}
 	m, cmd := pressRaw(t, openDetail(deps, docker.KindImage, pgImage))

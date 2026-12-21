@@ -107,7 +107,7 @@ func (s *detail) inspectRaw(m *Model) tea.Cmd {
 	}
 	view := &raw{heading: s.title(m) + "  (raw)", text: []string{"loading…"}}
 	m.push(view)
-	kind, id := string(s.kind), s.id
+	kind, id := s.kind, s.id
 	return func() tea.Msg {
 		data, err := inspect(kind, id)
 		return rawMsg{view: view, data: data, err: err}

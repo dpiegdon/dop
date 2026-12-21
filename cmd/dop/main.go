@@ -107,10 +107,10 @@ func run() error {
 		SetFocus:        collector.SetFocus,
 		Logs:            client.Logs,
 		SetNetworkFocus: collector.SetNetworkFocus,
-		InspectRaw: func(kind, id string) ([]byte, error) {
+		InspectRaw: func(kind docker.Kind, id string) ([]byte, error) {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			return client.InspectRaw(ctx, docker.Kind(kind), id)
+			return client.InspectRaw(ctx, kind, id)
 		},
 		RefreshVolumeSizes: func() {
 			// Expensive: the daemon walks the volumes' contents.

@@ -124,7 +124,9 @@ func (s *resources) fold(r *table.ResourceRow) {
 }
 
 func (s *resources) title(m *Model) string {
-	return fmt.Sprintf("dop  %s   %s", m.tabs(), s.summary(m.snap))
+	return m.withTabs(func(tabs string) string {
+		return fmt.Sprintf("dop  %s   %s", tabs, s.summary(m.snap))
+	})
 }
 
 func (s *resources) header(*Model) string { return table.HeaderLine(s.cols) }

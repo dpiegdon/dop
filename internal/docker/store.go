@@ -72,6 +72,7 @@ type Store struct {
 	sizes         map[string]int64 // volume sizes by name, from the last fetch
 	sizesAt       time.Time
 	sizesFetching bool
+	sizesStale    []string // volumes removed during the fetch
 
 	log []LogEntry
 
@@ -164,11 +165,25 @@ func (s *Store) Sync(ctx context.Context) error {
 	return nil
 }
 
+// A failed inspect is retried refreshRetries times, refreshRetryDelay apart.
+const refreshRetries = 3
+
+var refreshRetryDelay = time.Second
+
 func (s *Store) refresh(ctx context.Context, id string) {
+	s.refreshTry(ctx, id, 0)
+}
+
+// refreshTry is refresh with retries: a failed inspect would otherwise leave
+// the container stale until its next event.
+func (s *Store) refreshTry(ctx context.Context, id string, try int) {
 	c, err := s.client.Inspect(ctx, id)
 	if err != nil {
-		if isNotFound(err) {
+		switch {
+		case isNotFound(err):
 			s.remove(id)
+		case ctx.Err() == nil && try < refreshRetries:
+			time.AfterFunc(refreshRetryDelay, func() { s.refreshTry(ctx, id, try+1) })
 		}
 		return
 	}

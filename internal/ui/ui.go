@@ -9,10 +9,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 
 	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/table"
@@ -32,7 +34,7 @@ type Deps struct {
 	// snapshots should carry, or "" for none.
 	SetNetworkFocus func(networkID string)
 	// InspectRaw fetches the daemon's inspect document of an object.
-	InspectRaw func(kind, id string) ([]byte, error)
+	InspectRaw func(kind docker.Kind, id string) ([]byte, error)
 	// RefreshVolumeSizes starts a background computation of volume sizes.
 	RefreshVolumeSizes func()
 	// Logs passes the last lines of a container's log and then new ones to
@@ -171,21 +173,27 @@ func (m *Model) push(s screen) {
 
 // pop removes the screen in front; the bottom one stays.
 func (m *Model) pop() {
+	if m.drop() {
+		m.top().refresh(m)
+	}
+}
+
+// drop closes the top pushed screen without refreshing the one below.
+func (m *Model) drop() bool {
 	n := len(m.stack)
 	if n == 0 {
-		return
+		return false
 	}
 	if c, ok := m.stack[n-1].(closer); ok {
 		c.close(m)
 	}
 	m.stack = m.stack[:n-1]
-	m.top().refresh(m)
+	return true
 }
 
 // show switches to a top-level list, leaving whatever was drilled into.
 func (m *Model) show(v view) {
-	for len(m.stack) > 0 {
-		m.pop()
+	for m.drop() {
 	}
 	m.current = v
 	if v == viewVolumes && m.deps.RefreshVolumeSizes != nil {
@@ -224,9 +232,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// one may change what a later one means, such as "/" before text.
 		if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 && !msg.Alt {
 			for _, r := range msg.Runes {
-				if cmd := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}); cmd != nil {
-					return cmd
-				}
+				m.issue(m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}))
 			}
 			return nil
 		}
@@ -354,13 +360,25 @@ func tabName(v view, current bool) string {
 	return fmt.Sprintf("%d %s", v+1, viewNames[v])
 }
 
-// tabs names the top-level lists, for titles.
-func (m *Model) tabs() string {
+// tabs names the top-level lists, for titles; short gives the other lists
+// by number only.
+func (m *Model) tabs(short bool) string {
 	parts := make([]string, numViews)
 	for v := range numViews {
 		parts[v] = tabName(v, v == m.current)
+		if short && v != m.current {
+			parts[v] = strconv.Itoa(int(v) + 1)
+		}
 	}
 	return strings.Join(parts, " ")
+}
+
+// withTabs returns title(tabs) with the long tabs if that fits the screen.
+func (m *Model) withTabs(title func(tabs string) string) string {
+	if t := title(m.tabs(false)); runewidth.StringWidth(t) <= m.width {
+		return t
+	}
+	return title(m.tabs(true))
 }
 
 // sortedHeader renders column titles with the sort column set apart by

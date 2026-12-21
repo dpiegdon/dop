@@ -496,12 +496,17 @@ func (s *Store) fetchVolumeSizes(ctx context.Context) {
 	s.mu.Lock()
 	s.sizesFetching = false
 	if err != nil {
+		s.sizesStale = nil
 		s.mu.Unlock()
 		return
 	}
 	// Sizes of volumes not listed (yet) are kept, as this may finish before
 	// the first sync; the next listing drops those that are really gone.
-	s.sizes = sizes
+	// A volume removed meanwhile may be back under its name, empty.
+	for _, name := range s.sizesStale {
+		delete(sizes, name)
+	}
+	s.sizes, s.sizesStale = sizes, nil
 	s.sizesAt = time.Now()
 	s.applyVolumeSizes()
 	s.mu.Unlock()
@@ -527,6 +532,9 @@ func (s *Store) forgetVolumeSize(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.sizes, name)
+	if s.sizesFetching {
+		s.sizesStale = append(s.sizesStale, name)
+	}
 }
 
 // VolumeSizesAge returns the time since volume sizes were last fetched

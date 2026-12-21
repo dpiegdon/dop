@@ -217,14 +217,16 @@ func (s *containers) sortColumn() ([]table.Col, string, string) {
 }
 
 func (s *containers) title(m *Model) string {
-	t := fmt.Sprintf("dop  %s  %s  sort: %s%s", m.tabs(), batch.Summary(m.snap), s.opts.Sort, s.arrow())
-	if m.snap.Fallback {
-		t += "  (stats API)"
-	}
-	if s.opts.RunningOnly {
-		t += "  running only"
-	}
-	return t
+	return m.withTabs(func(tabs string) string {
+		t := fmt.Sprintf("dop  %s  %s  sort: %s%s", tabs, batch.Summary(m.snap), s.opts.Sort, s.arrow())
+		if m.snap.Fallback {
+			t += "  (stats API)"
+		}
+		if s.opts.RunningOnly {
+			t += "  running only"
+		}
+		return t
+	})
 }
 
 func (s *containers) header(*Model) string { return table.HeaderLine(s.cols) }

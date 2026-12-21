@@ -255,3 +255,28 @@ func TestHistoryRecordedBehindOtherScreens(t *testing.T) {
 		}
 	}
 }
+
+func TestTitleShortensTabsWhenNarrow(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	wantView(t, m, "[1 containers] 2 networks 3 volumes 4 images", "sort: name")
+	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 12})
+	wantView(t, m, "[1 containers] 2 3 4 ", "sort: name")
+	m = send(m, key("3"))
+	wantView(t, m, "1 containers 2 networks [3 volumes] 4 images")
+	m = send(m, tea.WindowSizeMsg{Width: 40, Height: 12})
+	wantView(t, m, "1 2 [3 volumes] 4 ")
+}
+
+func TestPastedKeysAllApply(t *testing.T) {
+	inspected := 0
+	deps := Deps{InspectRaw: func(docker.Kind, string) ([]byte, error) { inspected++; return nil, nil }}
+	m := send(New(table.Options{}, deps), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30), key("down"), key("down"), key("i"))
+	// "I" returns a command; the "q" after it must still close the raw view.
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Iq")})
+	if cmd == nil {
+		t.Fatal("no command for I")
+	}
+	if depth := len(next.(Model).stack); depth != 1 {
+		t.Errorf("stack depth %d after Iq, want 1", depth)
+	}
+}

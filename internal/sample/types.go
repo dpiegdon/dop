@@ -30,7 +30,7 @@ type Metrics struct {
 	CPUPercent float64 // 100 = one full core
 	CPULimit   float64 // in cores
 	// Throttled is the number of CFS periods in which the container was
-	// throttled since the previous sample.
+	// throttled in the interval the rates cover.
 	Throttled uint64
 
 	MemUsage uint64 // bytes, without inactive page cache

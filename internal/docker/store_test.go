@@ -161,3 +161,13 @@ func TestNewClientHosts(t *testing.T) {
 		t.Errorf("tcp host: err %v, local %v", err, c != nil && c.Local())
 	}
 }
+
+func TestStoreRetriesFailedInspect(t *testing.T) {
+	docker.SetRefreshRetryDelay(10 * time.Millisecond)
+	d, c := startFake(t)
+	s, _ := startStore(t, d, c, time.Millisecond)
+
+	d.FailInspect(2)
+	d.Set(fakedocker.Container{ID: "late", Name: "late", State: "running"}, "start")
+	waitFor(t, "the container after failed inspects", func() bool { return slices.Contains(names(s), "late:running") })
+}
