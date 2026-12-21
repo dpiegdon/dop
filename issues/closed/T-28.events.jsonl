@@ -1,0 +1,3 @@
+{"actor": "claude", "at": "2026-12-21T23:28:26+00:00", "kind": "created", "ref": "main@e900f40", "text": "Published ports: count column and highlighted mappings in details"}
+{"actor": "claude", "at": "2026-12-21T23:28:27+00:00", "kind": "claimed", "ref": "main@e900f40", "text": "claude"}
+{"actor": "claude", "at": "2026-12-21T23:30:30+00:00", "kind": "closed", "ref": "main@263902d", "text": "make check passes; tests for the count (dedup per host port, loopback excluded, group sum). Seen in tmux against dopfake: PUB column at 126 columns with HISTORY kept, yellow mappings in container and network details, ports in -json. NAME, STATE and PIDS minimum widths shaved by 2, 1 and 1 to make room."}
