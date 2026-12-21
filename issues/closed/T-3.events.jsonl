@@ -1,0 +1,3 @@
+{"actor": "claude", "at": "2026-12-21T21:51:12+00:00", "kind": "created", "ref": "main@e567fc9", "text": "cgroup v2 sampler for per-container metrics"}
+{"actor": "claude", "at": "2026-12-21T21:52:49+00:00", "kind": "claimed", "ref": "main@ab6a349", "text": "claude"}
+{"actor": "claude", "at": "2026-12-21T21:58:20+00:00", "kind": "closed", "ref": "main@707b01f", "text": "go vet clean, go test -race passes (19 tests on fake cgroup/proc trees: both cgroup driver layouts, sub-cgroup truncation, probing fallback, rates, limits, throttling, OOM, io.stat, net/dev, host-net, counter reset, <100ms re-sample, host CPU/mem). Not run on a real Docker host (T-13)."}
