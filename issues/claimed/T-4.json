@@ -12,7 +12,8 @@
     "agent",
     "ready"
   ],
+  "owner": "claude",
   "priority": 1,
   "title": "Container table TUI grouped by compose project",
-  "updated_at": "2026-12-21T21:51:12+00:00"
+  "updated_at": "2026-12-21T21:58:20+00:00"
 }
