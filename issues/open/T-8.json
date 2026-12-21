@@ -1,0 +1,15 @@
+{
+  "body": "Enter on a container opens a top-like process list from cgroup.procs and /proc/PID/{stat,status,cmdline,io}: host and in-container PID, user, CPU%, RSS, threads, IO, command; tree view and sorting. IO column blank without root.",
+  "created_at": "2026-12-21T21:51:13+00:00",
+  "deps": [
+    "T-4"
+  ],
+  "id": "T-8",
+  "labels": [
+    "feature",
+    "agent"
+  ],
+  "priority": 3,
+  "title": "Process view: drill into a container",
+  "updated_at": "2026-12-21T21:51:13+00:00"
+}
