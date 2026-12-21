@@ -352,12 +352,6 @@ func (b *detailBuilder) container(c *docker.Container, showEnv bool) {
 	}
 	b.row("limits", plain(limits(c)))
 
-	b.begin("Ports")
-	for _, p := range c.Ports {
-		b.add("port", detailLine{cell: append(table.Text("  "), portSpan(p))})
-	}
-	b.end()
-
 	b.begin("Mounts")
 	for _, mount := range c.Mounts {
 		volume, source := "", mount.Source
@@ -365,6 +359,12 @@ func (b *detailBuilder) container(c *docker.Container, showEnv bool) {
 			volume, source = mount.Name, cmp.Or(mount.Name, mount.Source)
 		}
 		b.link(docker.KindVolume, volume, mount.Type, strings.TrimSpace(source+" → "+mountTarget(mount)))
+	}
+	b.end()
+
+	b.begin("Ports")
+	for _, p := range c.Ports {
+		b.add("port", detailLine{cell: append(table.Text("  "), portSpan(p))})
 	}
 	b.end()
 
