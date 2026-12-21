@@ -195,6 +195,18 @@ func (s *Sampler) readNetDev(pid int) (rx, tx uint64, ok bool) {
 	if err != nil {
 		return 0, 0, false
 	}
+	parseNetDev(data, func(name []byte, r, t uint64) {
+		if string(name) != "lo" {
+			rx += r
+			tx += t
+		}
+	})
+	return rx, tx, true
+}
+
+// parseNetDev calls fn with the byte counters of every interface in data,
+// which has the format of /proc/net/dev.
+func parseNetDev(data []byte, fn func(name []byte, rx, tx uint64)) {
 	_, data = nextLine(data) // two header lines
 	_, data = nextLine(data)
 	for len(data) > 0 {
@@ -202,9 +214,6 @@ func (s *Sampler) readNetDev(pid int) (rx, tx uint64, ok bool) {
 		line, data = nextLine(data)
 		name, rest, found := bytes.Cut(line, []byte(":"))
 		if !found {
-			continue
-		}
-		if string(bytes.TrimSpace(name)) == "lo" {
 			continue
 		}
 		// Fields: 8 receive counters, then 8 transmit counters.
@@ -219,11 +228,8 @@ func (s *Sampler) readNetDev(pid int) (rx, tx uint64, ok bool) {
 			vals[n], _ = parseUint(f)
 			n++
 		}
-		if n < len(vals) {
-			continue
+		if n == len(vals) {
+			fn(bytes.TrimSpace(name), vals[0], vals[8])
 		}
-		rx += vals[0]
-		tx += vals[8]
 	}
-	return rx, tx, true
 }

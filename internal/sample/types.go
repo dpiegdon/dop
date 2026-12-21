@@ -14,6 +14,10 @@ type Target struct {
 	ID      string // full container ID
 	Pid     int    // init process as seen from the host
 	HostNet bool   // container shares the host network namespace
+	// CPULimit is the CPU limit in cores from the container's
+	// configuration, 0 for none. Only sources that cannot read cpu.max
+	// themselves use it.
+	CPULimit float64
 }
 
 // Metrics is one container's usage at a sample. Limits are 0 when unset.
@@ -54,4 +58,30 @@ type Host struct {
 	CPUPercent float64 // 100 = one full core, so up to 100*CPUs
 	MemTotal   uint64  // bytes
 	MemUsed    uint64  // bytes, MemTotal minus MemAvailable
+}
+
+// Process is one process of a container.
+type Process struct {
+	Pid   int  // as seen from the host
+	NSPid int  // as seen inside the container, 0 if unknown
+	PPid  int  // parent, as seen from the host
+	UID   int  // effective user ID, -1 if unknown
+	State byte // R, S, D, Z, T, ... from /proc/PID/stat
+	// Comm is the kernel's short command name; Cmdline the full command
+	// line with arguments joined by spaces, empty for kernel threads and
+	// zombies.
+	Comm    string
+	Cmdline string
+	Threads int
+	RSS     uint64 // resident memory in bytes
+
+	// HasRates is false the first time a process is seen.
+	HasRates   bool
+	CPUPercent float64 // 100 = one full core
+
+	// IOOK is false when /proc/PID/io is not readable, which is the usual
+	// case without root.
+	IOOK      bool
+	ReadRate  float64 // bytes per second actually read from storage
+	WriteRate float64
 }

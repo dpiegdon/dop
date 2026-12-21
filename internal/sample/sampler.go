@@ -15,6 +15,8 @@ type Sampler struct {
 	host       hostState
 	containers map[string]*containerState
 	gen        uint64
+	procs      processState
+	ifaces     ifaceState
 }
 
 // containerState is what the sampler remembers about one container.
