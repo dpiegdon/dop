@@ -1,2 +1,3 @@
 {"actor": "claude", "at": "2026-12-21T22:06:45+00:00", "kind": "created", "ref": "main@372faa2", "text": "Adapt columns to narrow terminals"}
 {"actor": "claude", "at": "2026-12-21T22:23:21+00:00", "kind": "claimed", "ref": "main@372faa2", "text": "claude"}
+{"actor": "claude", "at": "2026-12-21T22:26:00+00:00", "kind": "closed", "ref": "main@2fe9f3a", "text": "Columns dropped by priority; checked at 60 and 80 columns in tests and tmux. Title and help lines are still cut at the edge on narrow terminals."}
