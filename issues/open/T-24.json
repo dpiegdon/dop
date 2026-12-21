@@ -1,0 +1,13 @@
+{
+  "body": "User request 2026-12-21: go over the source and docs and clean up, per the Style section in CLAUDE.md (precise, concise, little justification). Much of the code was written by parallel subagents and never read as a whole.",
+  "created_at": "2026-12-21T22:57:03+00:00",
+  "id": "T-24",
+  "labels": [
+    "refactor",
+    "docs",
+    "agent"
+  ],
+  "priority": 2,
+  "title": "Clean up source code and docs",
+  "updated_at": "2026-12-21T22:57:03+00:00"
+}
