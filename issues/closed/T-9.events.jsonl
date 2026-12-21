@@ -1,3 +1,4 @@
 {"actor": "claude", "at": "2026-12-21T21:51:13+00:00", "kind": "created", "ref": "main@e567fc9", "text": "Network, volume and image views with inspect pane"}
 {"actor": "claude", "at": "2026-12-21T21:51:13+00:00", "kind": "dependency", "ref": "main@e567fc9", "text": "T-4"}
 {"actor": "claude", "at": "2026-12-21T22:23:20+00:00", "kind": "claimed", "ref": "main@372faa2", "text": "claude"}
+{"actor": "claude", "at": "2026-12-21T22:26:00+00:00", "kind": "closed", "ref": "main@2fe9f3a", "text": "Network, volume, image lists, detail panes with links, env masking and raw JSON verified in tmux. Per-container traffic per network is not shown (only bridge totals). go vet clean, go test -race passes; driven in tmux against cmd/dopfake. Not run against a real daemon (T-13)."}
