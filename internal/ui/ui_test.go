@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-runewidth"
 
 	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/sample"
@@ -76,18 +77,65 @@ func rowNames(m Model) string {
 	return strings.Join(out, ",")
 }
 
-func TestViewShowsTable(t *testing.T) {
-	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
-	view := m.View()
-	for _, want := range []string{
-		"3 containers (3 running)", "CPU 1.5 of 8 cores", "MEM 4.0G/16G",
-		"NAME", "HEALTH", "shop", "2/2 up", "unhealthy", "up 1h", "60%", "100M", "(standalone)", "solo",
-	} {
-		if !strings.Contains(view, want) {
-			t.Errorf("view lacks %q:\n%s", want, view)
+func press(m Model, keys ...string) Model {
+	for _, k := range keys {
+		m = send(m, key(k))
+	}
+	return m
+}
+
+func wantView(t *testing.T, m Model, want ...string) {
+	t.Helper()
+	view := stripANSI(m.View())
+	for _, w := range want {
+		if !strings.Contains(view, w) {
+			t.Errorf("view lacks %q:\n%s", w, view)
 		}
 	}
-	if lines := strings.Count(view, "\n") + 1; lines != 12 {
+}
+
+func rejectView(t *testing.T, m Model, reject ...string) {
+	t.Helper()
+	view := stripANSI(m.View())
+	for _, r := range reject {
+		if strings.Contains(view, r) {
+			t.Errorf("view should not have %q:\n%s", r, view)
+		}
+	}
+}
+
+// wantWidth checks that no line is wider than width cells.
+func wantWidth(t *testing.T, what string, m Model, width int) {
+	t.Helper()
+	for i, line := range strings.Split(stripANSI(m.View()), "\n") {
+		if n := runewidth.StringWidth(line); n > width {
+			t.Errorf("%s: line %d is %d cells wide, want at most %d: %q", what, i, n, width, line)
+		}
+	}
+}
+
+func stripANSI(s string) string {
+	var b strings.Builder
+	in := false
+	for _, r := range s {
+		switch {
+		case r == 0x1b:
+			in = true
+		case in && r == 'm':
+			in = false
+		case !in:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func TestViewShowsTable(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	wantView(t, m,
+		"3 containers (3 running)", "CPU 1.5 of 8 cores", "MEM 4.0G/16G",
+		"NAME", "HEALTH", "shop", "2/2 up", "unhealthy", "up 1h", "60%", "100M", "(standalone)", "solo")
+	if lines := strings.Count(m.View(), "\n") + 1; lines != 12 {
 		t.Errorf("view has %d lines, want the full 12-line screen", lines)
 	}
 }
@@ -167,32 +215,12 @@ func TestScrolling(t *testing.T) {
 
 func TestNarrowTerminalDoesNotOverflow(t *testing.T) {
 	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 60, Height: 10}, snapshot(60, 30))
-	for i, line := range strings.Split(m.View(), "\n") {
-		if n := len([]rune(stripANSI(line))); n > 60 {
-			t.Errorf("line %d is %d cells wide", i, n)
-		}
-	}
-}
-
-func stripANSI(s string) string {
-	var b strings.Builder
-	in := false
-	for _, r := range s {
-		switch {
-		case r == 0x1b:
-			in = true
-		case in && r == 'm':
-			in = false
-		case !in:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
+	wantWidth(t, "containers", m, 60)
 }
 
 func TestCursorStaysOnTopUntilMoved(t *testing.T) {
 	m := send(New(table.Options{Sort: table.SortCPU, Flat: true}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
-	m = send(m, snapshot(10, 90)) // a different row is on top now
+	m = send(m, snapshot(10, 90)) // shop-b takes the top
 	if cs(m).list.cursor != 0 || cs(m).rows[0].Name != "shop-b" {
 		t.Errorf("cursor %d, top row %q", cs(m).list.cursor, cs(m).rows[0].Name)
 	}

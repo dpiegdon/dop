@@ -1,4 +1,4 @@
-// Package batch prints snapshots as plain text, for pipes and logs.
+// Package batch prints snapshots as plain text or JSON, for pipes and logs.
 package batch
 
 import (
@@ -9,8 +9,8 @@ import (
 	"github.com/dpiegdon/dop/internal/table"
 )
 
-// Width is the line width of batch output; there is no terminal to fit.
-const Width = 140
+// lineWidth is the width tables are laid out for.
+const lineWidth = 140
 
 // Summary returns the one-line host and container overview.
 func Summary(snap table.Snapshot) string {
@@ -29,7 +29,7 @@ func Summary(snap table.Snapshot) string {
 		table.Bytes(float64(snap.Host.MemUsed)), table.Bytes(float64(snap.Host.MemTotal)))
 }
 
-// Write prints one snapshot.
+// Write prints one snapshot as a table of containers.
 func Write(w io.Writer, snap table.Snapshot, opts table.Options) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "dop %s   %s\n", snap.Time.Format("15:04:05"), Summary(snap))
@@ -42,16 +42,20 @@ func Write(w io.Writer, snap table.Snapshot, opts table.Options) error {
 			cols[i].Width = 0 // a single reading has no history
 		}
 	}
-	cols = table.Fit(cols, Width)
-	b.WriteString(strings.TrimRight(table.HeaderLine(cols), " "))
-	b.WriteByte('\n')
+	cols = table.Fit(cols, lineWidth)
+	writeLine(&b, table.HeaderLine(cols))
 	rows := table.Build(snap, opts)
 	for i := range rows {
 		c := table.Format(&rows[i], snap.Time)
-		b.WriteString(strings.TrimRight(table.Line(cols, c.Grid(false, nil), table.Plain, nil), " "))
-		b.WriteByte('\n')
+		writeLine(&b, table.Line(cols, c.Grid(false, nil), table.Plain, nil))
 	}
 	b.WriteByte('\n')
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// writeLine writes line without its trailing padding.
+func writeLine(b *strings.Builder, line string) {
+	b.WriteString(strings.TrimRight(line, " "))
+	b.WriteByte('\n')
 }

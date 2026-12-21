@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/dpiegdon/dop/internal/docker"
 )
 
 // Cells holds the formatted text of one row, column by column.
@@ -29,7 +31,7 @@ func Format(r *Row, now time.Time) Cells {
 		c.Health = r.Health
 	} else {
 		c.Health = r.Container.Health
-		c.State = State(r, now)
+		c.State = containerState(r.Container, now)
 		c.Dim = !r.Container.Running()
 	}
 	if !m.OK {
@@ -71,11 +73,7 @@ func Format(r *Row, now time.Time) Cells {
 func treeName(r *Row) string {
 	name := r.Name
 	if r.Kind == RowGroup {
-		if r.Collapsed {
-			name = "▶ " + name
-		} else {
-			name = "▼ " + name
-		}
+		name = foldMarker(r.Collapsed) + name
 	}
 	if r.Depth == 0 {
 		return name
@@ -93,17 +91,22 @@ func treeName(r *Row) string {
 	return "  │   " + branch + name
 }
 
-// State describes a container's lifecycle state in a few characters.
-func State(r *Row, now time.Time) string {
-	c := r.Container
-	var s string
-	switch {
-	case c.State == "running":
+// foldMarker returns the marker in front of a group's name.
+func foldMarker(collapsed bool) string {
+	if collapsed {
+		return "▶ "
+	}
+	return "▼ "
+}
+
+// containerState describes c's lifecycle state in a few characters.
+func containerState(c *docker.Container, now time.Time) string {
+	s := c.State
+	switch s {
+	case "running":
 		s = "up " + Duration(now.Sub(c.StartedAt))
-	case c.State == "exited":
+	case "exited":
 		s = fmt.Sprintf("exited (%d)", c.ExitCode)
-	default:
-		s = c.State
 	}
 	if c.RestartCount > 0 {
 		s += fmt.Sprintf(" ↻%d", c.RestartCount)
@@ -126,8 +129,8 @@ func Duration(d time.Duration) string {
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
-// Bytes formats a byte count or byte rate in at most four characters plus a
-// binary unit suffix, like "0", "980", "1.2K", "410M" or "1.5G".
+// Bytes formats a byte count or byte rate in at most four characters, with
+// a binary unit suffix from 1000 up, like "0", "980", "1.2K", "410M" or "1.5G".
 func Bytes(v float64) string {
 	if v < 1000 {
 		return fmt.Sprintf("%.0f", v)
@@ -145,14 +148,13 @@ func Bytes(v float64) string {
 }
 
 func trimFloat(f float64) string {
-	s := fmt.Sprintf("%.2f", f)
-	s = strings.TrimRight(s, "0")
+	s := strings.TrimRight(fmt.Sprintf("%.2f", f), "0")
 	return strings.TrimSuffix(s, ".")
 }
 
-// LimitText renders usage against a limit as plain text, like "31% of 2"
+// limitText renders usage against a limit as plain text, like "31% of 2"
 // with an optional one-character flag appended.
-func LimitText(frac float64, limit, flag string) string {
+func limitText(frac float64, limit, flag string) string {
 	var s string
 	switch {
 	case limit == "":
@@ -167,10 +169,10 @@ func LimitText(frac float64, limit, flag string) string {
 	return s
 }
 
-// Flags returns the one-character markers for the CPU and memory limit
+// flags returns the one-character markers for the CPU and memory limit
 // cells: "T" when CPU was throttled since the last sample, "!" when the
 // container has had OOM kills.
-func (c *Cells) Flags() (cpu, mem string) {
+func (c *Cells) flags() (cpu, mem string) {
 	if c.Throttled {
 		cpu = "T"
 	}
@@ -179,6 +181,9 @@ func (c *Cells) Flags() (cpu, mem string) {
 	}
 	return cpu, mem
 }
+
+// SparkWidth is the number of samples in a CPU history sparkline.
+const SparkWidth = 8
 
 // ContainerCols returns the columns of the container table.
 func ContainerCols() []Col {
@@ -197,9 +202,6 @@ func ContainerCols() []Col {
 	}
 }
 
-// SparkWidth is the number of samples in a CPU history sparkline.
-const SparkWidth = 8
-
 // Grid returns the cells of a container row for ContainerCols. With bars the
 // limit columns draw usage bars, otherwise percentages as text. history is
 // the row's recent CPU usage, oldest first.
@@ -208,14 +210,14 @@ func (c *Cells) Grid(bars bool, history []float64) []Cell {
 	if c.Group {
 		name = Styled(c.Name, Bold)
 	}
-	cpuFlag, memFlag := c.Flags()
+	cpuFlag, memFlag := c.flags()
 	return []Cell{
 		name,
 		Text(c.State),
 		Styled(c.Health, healthStyle(c.Health)),
 		Text(c.CPU),
 		limitCell(bars, c.CPUFrac, c.CPULimit, cpuFlag),
-		Styled(Sparkline(history, 10), Dim),
+		Styled(sparkline(history, 10), Dim),
 		Text(c.Mem),
 		limitCell(bars, c.MemFrac, c.MemLimit, memFlag),
 		Text(c.Net),
@@ -238,16 +240,16 @@ func healthStyle(health string) Style {
 
 func limitCell(bars bool, frac float64, limit, flag string) Cell {
 	if !bars {
-		return Text(LimitText(frac, limit, flag))
+		return Text(limitText(frac, limit, flag))
 	}
 	var cell Cell
 	switch {
 	case limit == "":
 	case frac < 0:
-		cell = Cell{{Text: strings.Repeat(" ", BarWidth+1) + limit}}
+		cell = Cell{{Text: strings.Repeat(" ", barWidth+1) + limit}}
 	default:
-		filled, empty := Bar(frac)
-		cell = Cell{{filled, Level(frac)}, {empty, Dim}, {" " + limit, Plain}}
+		filled, empty := bar(frac)
+		cell = Cell{{filled, level(frac)}, {empty, Dim}, {" " + limit, Plain}}
 	}
 	if flag != "" {
 		if len(cell) > 0 {

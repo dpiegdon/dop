@@ -115,8 +115,8 @@ type endpointJSON struct {
 	Aliases           []string
 }
 
-// ports merges the exposed ports with the bindings; keys are like "80/tcp".
-// A stopped container only has the former.
+// ports merges exposed ports and bindings, both keyed like "80/tcp". A stopped
+// container has no bindings.
 func ports(exposed map[string]struct{}, bindings map[string][]portBindingJSON) []Port {
 	var out []Port
 	add := func(key string, b portBindingJSON) {
@@ -173,8 +173,7 @@ func endpoints(in map[string]endpointJSON) []Endpoint {
 	return out
 }
 
-// parseTime returns the zero time for a missing or malformed value, so that
-// a volume plugin's odd timestamp does not fail a whole listing.
+// parseTime returns the zero time for a missing or malformed value.
 func parseTime(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339Nano, s)
 	return t
@@ -275,8 +274,8 @@ func (c *Client) ListImages(ctx context.Context) ([]*Image, error) {
 }
 
 // VolumeSizes returns the disk usage of volumes by name, without those whose
-// size the daemon does not know. The daemon walks every volume's files to
-// answer, which can take long.
+// size the daemon does not know. It can take long, as the daemon walks every
+// volume's files.
 func (c *Client) VolumeSizes(ctx context.Context) (map[string]int64, error) {
 	type item struct {
 		Name      string

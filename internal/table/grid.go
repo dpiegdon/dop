@@ -1,7 +1,10 @@
 package table
 
 import (
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -66,11 +69,10 @@ type Col struct {
 }
 
 // Fit returns cols laid out for a terminal width cells wide: columns that do
-// not fit are hidden, lowest priority first, and the flex column takes the
+// not fit are hidden, highest Prio first, and the flex column takes the
 // remaining space.
 func Fit(cols []Col, width int) []Col {
-	out := make([]Col, len(cols))
-	copy(out, cols)
+	out := slices.Clone(cols)
 	total := func() int {
 		n, sum := 0, 0
 		for _, c := range out {
@@ -116,18 +118,17 @@ func HeaderLine(cols []Col) string {
 }
 
 // Line lays out one row. Plain spans take the base style. style renders a
-// span; nil leaves the text unstyled, as batch output and selected lines want.
+// span; nil leaves the text unstyled. A cell that is cut to fit takes the style
+// of its first span.
 func Line(cols []Col, cells []Cell, base Style, style func(Style, string) string) string {
 	var b strings.Builder
-	first := true
 	for i, col := range cols {
 		if col.Width == 0 {
 			continue
 		}
-		if !first {
+		if b.Len() > 0 {
 			b.WriteByte(' ')
 		}
-		first = false
 		var cell Cell
 		if i < len(cells) {
 			cell = cells[i]
@@ -135,14 +136,14 @@ func Line(cols []Col, cells []Cell, base Style, style func(Style, string) string
 		text := cell.plain()
 		w := runewidth.StringWidth(text)
 		if w > col.Width {
-			// Too long: styles inside are given up for a clean cut.
-			st := base
-			if len(cell) > 0 && cell[0].Style != Plain {
-				st = cell[0].Style
+			st := cell[0].Style
+			if st == Plain {
+				st = base
 			}
-			b.WriteString(render(style, st, runewidth.Truncate(text, col.Width, "…")))
-			// Truncating before a wide character can leave a cell short.
-			b.WriteString(strings.Repeat(" ", max(col.Width-runewidth.StringWidth(runewidth.Truncate(text, col.Width, "…")), 0)))
+			cut := runewidth.Truncate(text, col.Width, "…")
+			b.WriteString(render(style, st, cut))
+			// Cutting before a wide character can leave the text short.
+			b.WriteString(strings.Repeat(" ", max(col.Width-runewidth.StringWidth(cut), 0)))
 			continue
 		}
 		pad := strings.Repeat(" ", col.Width-w)
@@ -188,43 +189,30 @@ func Pad(s string, width int, right bool) string {
 // Clean makes untrusted text safe to print: control characters (including
 // escape sequences and newlines) and invalid UTF-8 become "?".
 func Clean(s string) string {
-	clean := true
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f || r == '\uFFFD' || (r >= 0x80 && r < 0xa0) {
-			clean = false
-			break
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == utf8.RuneError {
+			return '?'
 		}
-	}
-	if clean {
-		return s
-	}
-	var b strings.Builder
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f || r == '\uFFFD' || (r >= 0x80 && r < 0xa0) {
-			b.WriteByte('?')
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
+		return r
+	}, s)
 }
 
-// BarWidth is the width of a usage bar in cells.
-const BarWidth = 5
+// barWidth is the width of a usage bar in cells.
+const barWidth = 5
 
-// Bar draws frac (0 to 1) as filled and empty blocks; any usage above zero
+// bar draws frac (0 to 1) as filled and empty blocks; any usage above zero
 // shows at least one filled block.
-func Bar(frac float64) (filled, empty string) {
-	n := int(frac*BarWidth + 0.5)
-	n = min(max(n, 0), BarWidth)
+func bar(frac float64) (filled, empty string) {
+	n := int(frac*barWidth + 0.5)
+	n = min(max(n, 0), barWidth)
 	if n == 0 && frac > 0 {
 		n = 1
 	}
-	return strings.Repeat("█", n), strings.Repeat("░", BarWidth-n)
+	return strings.Repeat("█", n), strings.Repeat("░", barWidth-n)
 }
 
-// Level maps usage as a fraction of a limit to a style.
-func Level(frac float64) Style {
+// level maps usage as a fraction of a limit to a style.
+func level(frac float64) Style {
 	switch {
 	case frac >= 0.9:
 		return Bad
@@ -234,9 +222,9 @@ func Level(frac float64) Style {
 	return Good
 }
 
-// Sparkline draws values as one block character each, scaled to the largest
+// sparkline draws values as one block character each, scaled to the largest
 // value but never finer than floor, so that noise near zero stays flat.
-func Sparkline(values []float64, floor float64) string {
+func sparkline(values []float64, floor float64) string {
 	const blocks = "▁▂▃▄▅▆▇█"
 	top := floor
 	for _, v := range values {

@@ -1,13 +1,12 @@
-// Package fakedocker is a tiny stand-in for the Docker daemon, serving the
-// endpoints dop uses. It exists because Docker cannot run in every
-// development environment; tests and cmd/dopfake use it.
+// Package fakedocker is a stand-in for the Docker daemon that serves the
+// endpoints dop uses, for tests and cmd/dopfake.
 package fakedocker
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -66,6 +65,8 @@ func New() *Daemon {
 		requests:   map[string]int{},
 		holds:      map[string]chan struct{}{},
 		subs:       map[chan []byte]struct{}{},
+		stats:      statsState{containers: map[string]*containerStats{}},
+		logs:       logState{containers: map[string]*containerLog{}},
 	}
 }
 
@@ -78,9 +79,9 @@ func (d *Daemon) Serve(l net.Listener) error {
 	mux.HandleFunc("GET /events", d.events)
 	d.registerResources(mux)
 	d.registerStats(mux)
+	srv := &http.Server{Handler: d.observe(mux)}
 	d.mu.Lock()
-	d.server = &http.Server{Handler: d.observe(mux)}
-	srv := d.server
+	d.server = srv
 	d.mu.Unlock()
 	return srv.Serve(l)
 }
@@ -165,26 +166,10 @@ func (d *Daemon) EmitEvent(kind, action, id string, attrs map[string]string) {
 	}
 }
 
-// Subscribers returns the number of open event streams.
-func (d *Daemon) Subscribers() int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return len(d.subs)
-}
-
 func (d *Daemon) list(w http.ResponseWriter, _ *http.Request) {
-	d.mu.Lock()
-	ids := make([]string, 0, len(d.containers))
-	for id := range d.containers {
-		ids = append(ids, id)
-	}
-	d.mu.Unlock()
-	sort.Strings(ids)
-	out := make([]map[string]any, len(ids))
-	for i, id := range ids {
-		out[i] = map[string]any{"Id": id}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, collect(d, d.containers, func(c Container) map[string]any {
+		return map[string]any{"Id": c.ID}
+	}))
 }
 
 func (d *Daemon) inspect(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +178,7 @@ func (d *Daemon) inspect(w http.ResponseWriter, r *http.Request) {
 	c, found := d.containers[id]
 	d.mu.Unlock()
 	if !found {
-		writeJSON(w, http.StatusNotFound, map[string]string{"message": "No such container: " + id})
+		notFound(w, "No such container: %s", id)
 		return
 	}
 	state := map[string]any{
@@ -269,4 +254,8 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
+}
+
+func notFound(w http.ResponseWriter, format string, args ...any) {
+	writeJSON(w, http.StatusNotFound, map[string]string{"message": fmt.Sprintf(format, args...)})
 }

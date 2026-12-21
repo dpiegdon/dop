@@ -12,9 +12,9 @@ const (
 	pageSize = 4096
 	// tickUsec is the length of a USER_HZ=100 tick in microseconds.
 	tickUsec = 10000
-	// hostUptime is the host's uptime at program start, which process start
-	// times count from. It exceeds every container's uptime.
-	hostUptime = 13 * 24 * time.Hour
+	// hostUptime is the host's uptime at program start. It must exceed every
+	// container's uptime.
+	hostUptime = 13 * day
 	// shimOffset is how far the fake containerd-shim pid, the parent of a
 	// container's init process, is below the init pid. It has no proc entry.
 	shimOffset = 9
@@ -26,7 +26,7 @@ const (
 // container is its init and the parent of all others.
 type procSpec struct {
 	// NSpid is the pid inside the container: 1 for init. It must stay below
-	// 90 because host pids are derived from it, see process.
+	// 90, see hostPid.
 	NSpid int
 	UID   int // also used as GID
 	Args  []string
@@ -114,13 +114,12 @@ func (c *container) processes(boot time.Time) []process {
 	for i, sp := range c.Procs {
 		cpuShare, ioShare := share(sp.CPU, cpu), share(sp.IO, io)
 		p := process{
-			procSpec: sp,
-			Pid:      c.hostPid(sp),
-			PPid:     c.Pid,
-			State:    "S (sleeping)",
-			Utime:    uint64(c.c.UserUsec * cpuShare / tickUsec),
-			Stime:    uint64(c.c.SystemUsec * cpuShare / tickUsec),
-			// startOffset keeps containers started together apart.
+			procSpec:   sp,
+			Pid:        c.hostPid(sp),
+			PPid:       c.Pid,
+			State:      "S (sleeping)",
+			Utime:      uint64(c.c.UserUsec * cpuShare / tickUsec),
+			Stime:      uint64(c.c.SystemUsec * cpuShare / tickUsec),
 			Start:      started + uint64(c.startOffset+i),
 			NumThreads: sp.Threads,
 			RSS:        uint64(c.MemNow * share(sp.Mem, mem) / pageSize),

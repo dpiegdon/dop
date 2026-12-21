@@ -98,7 +98,7 @@ func (s *resources) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-// current returns the row at the cursor, nil when the list is empty.
+// current returns the row at the cursor, nil when there is none.
 func (s *resources) current() *table.ResourceRow {
 	if i := s.list.index(); i >= 0 {
 		return &s.rows[i]
@@ -111,7 +111,7 @@ func (s *resources) inspect(m *Model, r *table.ResourceRow) bool {
 	if r == nil || r.ID == "" {
 		return false
 	}
-	m.push(newDetail(string(s.kind), r.ID))
+	m.push(newDetail(s.kind, r.ID))
 	return true
 }
 

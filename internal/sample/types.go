@@ -2,8 +2,7 @@
 // tree and /proc, and turns counters into rates between successive samples.
 package sample
 
-// Config says where the kernel interfaces are mounted. Tests and cmd/dopfake
-// point these at fake trees.
+// Config says where the kernel interfaces are mounted.
 type Config struct {
 	CgroupRoot string // default /sys/fs/cgroup
 	ProcRoot   string // default /proc
@@ -14,9 +13,8 @@ type Target struct {
 	ID      string // full container ID
 	Pid     int    // init process as seen from the host
 	HostNet bool   // container shares the host network namespace
-	// CPULimit is the CPU limit in cores from the container's
-	// configuration, 0 for none. Only sources that cannot read cpu.max
-	// themselves use it.
+	// CPULimit is the configured CPU limit in cores, 0 for none. It is for
+	// sources that cannot read cpu.max.
 	CPULimit float64
 }
 
@@ -25,18 +23,18 @@ type Metrics struct {
 	// OK is false when the container's cgroup could not be found or read;
 	// all other fields are then zero.
 	OK bool
-	// HasRates is false on the first sample of a container, when there is
-	// no earlier reading to compute rates from.
+	// HasRates is false until there is an earlier reading to compute rates
+	// from.
 	HasRates bool
 
 	CPUPercent float64 // 100 = one full core
-	CPULimit   float64 // in cores, from cpu.max
+	CPULimit   float64 // in cores
 	// Throttled is the number of CFS periods in which the container was
 	// throttled since the previous sample.
 	Throttled uint64
 
-	MemUsage uint64 // bytes, memory.current minus inactive_file
-	MemLimit uint64 // bytes, from memory.max
+	MemUsage uint64 // bytes, without inactive page cache
+	MemLimit uint64 // bytes
 	OOMKills uint64 // total since the cgroup was created
 
 	Pids      uint64
@@ -45,8 +43,8 @@ type Metrics struct {
 	DiskRead  float64 // bytes per second
 	DiskWrite float64
 
-	// NetOK is false when network counters are unavailable or meaningless
-	// (host network mode, unreadable /proc/PID/net/dev).
+	// NetOK is false in host network mode and when the network counters
+	// cannot be read.
 	NetOK bool
 	NetRx float64 // bytes per second, all interfaces except lo
 	NetTx float64
@@ -81,8 +79,8 @@ type Process struct {
 	HasRates   bool
 	CPUPercent float64 // 100 = one full core
 
-	// IOOK is false when /proc/PID/io is not readable, which is the usual
-	// case without root.
+	// IOOK is false when /proc/PID/io is not readable, as is usual without
+	// root.
 	IOOK      bool
 	ReadRate  float64 // bytes per second actually read from storage
 	WriteRate float64

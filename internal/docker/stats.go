@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-// noPidsLimit is the value from which a reported pids limit means
-// "unlimited"; daemons report such limits as a huge number.
+// noPidsLimit is the value from which a reported pids limit means "unlimited".
 const noPidsLimit = 1 << 62
 
 // Stats is one reading of a container's counters from the stats API.
@@ -73,7 +72,7 @@ type memoryJSON struct {
 	} `json:"stats"`
 }
 
-// used returns the usage without reclaimable page cache, at least 0.
+// used returns the usage without reclaimable page cache.
 func (m *memoryJSON) used() uint64 {
 	// cgroup v1 also has inactive_file, but there it excludes child
 	// cgroups while usage includes them, so the v1-only total goes first.
@@ -86,15 +85,12 @@ func (m *memoryJSON) used() uint64 {
 	case s.Cache != nil:
 		cache = *s.Cache
 	}
-	if cache > m.Usage {
-		return 0
-	}
-	return m.Usage - cache
+	return m.Usage - min(cache, m.Usage)
 }
 
 // Stats returns a single reading of a container's resource counters. Parts
-// missing from the daemon's answer are left zero; for a container that is not
-// running that is all of them.
+// missing from the daemon's answer are zero: all of them if the container is
+// not running.
 func (c *Client) Stats(ctx context.Context, id string) (*Stats, error) {
 	var in statsJSON
 	// one-shot keeps the daemon from waiting for a second reading to fill
@@ -104,6 +100,7 @@ func (c *Client) Stats(ctx context.Context, id string) (*Stats, error) {
 		return nil, err
 	}
 	st := &Stats{
+		Read:       parseTime(in.Read),
 		CPUUsage:   in.CPUStats.CPUUsage.TotalUsage,
 		OnlineCPUs: in.CPUStats.OnlineCPUs,
 		Throttled:  in.CPUStats.ThrottlingData.ThrottledPeriods,
@@ -112,9 +109,6 @@ func (c *Client) Stats(ctx context.Context, id string) (*Stats, error) {
 		Pids:       in.PidsStats.Current,
 		PidsLimit:  in.PidsStats.Limit,
 		NetOK:      in.Networks != nil,
-	}
-	if t, err := time.Parse(time.RFC3339Nano, in.Read); err == nil {
-		st.Read = t
 	}
 	if st.PidsLimit >= noPidsLimit {
 		st.PidsLimit = 0
@@ -151,7 +145,7 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 
 // Top lists a container's processes by having the daemon run ps with psArgs.
 // Each row has one cell per title, the last holding the rest of the line.
-func (c *Client) Top(ctx context.Context, id string, psArgs string) (titles []string, rows [][]string, err error) {
+func (c *Client) Top(ctx context.Context, id, psArgs string) (titles []string, rows [][]string, err error) {
 	var in struct {
 		Titles    []string
 		Processes [][]string

@@ -10,8 +10,8 @@ import (
 // recentWindow is how long a container row stays marked after an event.
 const recentWindow = 5 * time.Second
 
-// quietActions are container events that say nothing about a container's
-// state and would only bury the ones that do.
+// quietActions are container events left out because they say nothing about
+// the container's state.
 var quietActions = map[string]bool{
 	"top": true, "resize": true, "attach": true, "detach": true, "export": true,
 	"commit": true, "copy": true, "archive-path": true, "extract-to-dir": true,
@@ -25,10 +25,10 @@ var eventCols = []table.Col{
 	{Title: "DETAIL", Width: 24, Prio: 1},
 }
 
-// observe is called for every new snapshot before screens refresh. It notes
-// which containers had an event within recentWindow.
+// observe notes which containers had an event within recentWindow. It must run
+// for every new snapshot before the screen in front refreshes.
 func (m *Model) observe() {
-	m.recentIDs = nil
+	m.recentIDs = map[string]bool{}
 	for i := len(m.snap.Log) - 1; i >= 0; i-- {
 		e := &m.snap.Log[i]
 		if m.snap.Time.Sub(e.Time) > recentWindow {
@@ -37,14 +37,11 @@ func (m *Model) observe() {
 		if e.Kind != docker.KindContainer || quietActions[e.Action] {
 			continue
 		}
-		if m.recentIDs == nil {
-			m.recentIDs = map[string]bool{}
-		}
 		m.recentIDs[e.ID] = true
 	}
 }
 
-// recent reports whether something happened to the row's container lately.
+// recent reports whether r is a container with a recent event.
 func (m *Model) recent(r *table.Row) bool {
 	return r.Kind == table.RowContainer && m.recentIDs[r.Container.ID]
 }
@@ -69,7 +66,7 @@ func eventStyle(e *docker.LogEntry) table.Style {
 	return table.Plain
 }
 
-// eventPane returns the lines of the event pane, newest event first; none
+// eventPane returns the lines of the event pane, newest event first, or none
 // when it is hidden.
 func (m *Model) eventPane() []string {
 	n := m.eventLines()

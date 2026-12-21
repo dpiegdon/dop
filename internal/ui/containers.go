@@ -2,12 +2,15 @@ package ui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/dpiegdon/dop/internal/batch"
+	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/table"
 )
 
@@ -30,7 +33,7 @@ type containers struct {
 // throttleHold is how long the throttle marker stays after throttling ends.
 const throttleHold = 10 * time.Second
 
-func newContainers(opts table.Options) *containers {
+func newContainers(opts table.Options) screen {
 	if opts.Collapsed == nil {
 		opts.Collapsed = map[string]bool{}
 	}
@@ -71,11 +74,7 @@ func (s *containers) record(m *Model) {
 		}
 		s.history[e.C.ID] = h
 	}
-	for id := range s.history {
-		if !live[id] {
-			delete(s.history, id)
-		}
-	}
+	maps.DeleteFunc(s.history, func(id string, _ []float64) bool { return !live[id] })
 }
 
 // marked returns snap with the markers as the table shows them: throttling
@@ -99,16 +98,8 @@ func (s *containers) marked(snap table.Snapshot) table.Snapshot {
 		}
 		entries[i] = e
 	}
-	for id := range s.throttledAt {
-		if !live[id] {
-			delete(s.throttledAt, id)
-		}
-	}
-	for id := range s.oomSeen {
-		if !live[id] {
-			delete(s.oomSeen, id)
-		}
-	}
+	maps.DeleteFunc(s.throttledAt, func(id string, _ time.Time) bool { return !live[id] })
+	maps.DeleteFunc(s.oomSeen, func(id string, _ uint64) bool { return !live[id] })
 	snap.Entries = entries
 	return snap
 }
@@ -116,17 +107,9 @@ func (s *containers) marked(snap table.Snapshot) table.Snapshot {
 // acknowledge clears the OOM marker of the row at the cursor (for a group,
 // of its members), or of every container when the cursor is hidden.
 func (s *containers) acknowledge(m *Model) {
-	ids := map[string]bool{}
-	if r := s.current(); r != nil {
-		for _, id := range r.Members {
-			ids[id] = true
-		}
-		if r.Kind == table.RowContainer {
-			ids[r.Container.ID] = true
-		}
-	}
+	r := s.current()
 	for _, e := range m.snap.Entries {
-		if e.M.OK && (s.list.index() < 0 || ids[e.C.ID]) {
+		if e.M.OK && (r == nil || r.Container == e.C || slices.Contains(r.Members, e.C.ID)) {
 			s.oomSeen[e.C.ID] = e.M.OOMKills
 		}
 	}
@@ -154,7 +137,6 @@ func (s *containers) historyOf(r *table.Row) []float64 {
 func (s *containers) capturing() bool { return s.filter.typing }
 
 func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
-	used := true
 	switch {
 	case s.filter.key(msg):
 	case s.list.navigate(msg, m.bodyHeight()):
@@ -170,7 +152,7 @@ func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 			s.fold()
 		case "i":
 			if r := s.current(); r != nil && r.Kind == table.RowContainer {
-				m.push(newDetail("container", r.Container.ID))
+				m.push(newDetail(docker.KindContainer, r.Container.ID))
 				return true, nil
 			}
 		case "l":
@@ -195,15 +177,14 @@ func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 		case "c":
 			s.acknowledge(m)
 		default:
-			used = false
+			return false, nil
 		}
 	}
-	if used {
-		s.refresh(m)
-	}
-	return used, nil
+	s.refresh(m)
+	return true, nil
 }
 
+// current returns the row at the cursor, nil when there is none.
 func (s *containers) current() *table.Row {
 	if i := s.list.index(); i >= 0 {
 		return &s.rows[i]
@@ -211,8 +192,7 @@ func (s *containers) current() *table.Row {
 	return nil
 }
 
-// fold toggles the group at the cursor; from a container row, the group it
-// is in.
+// fold toggles the group the row at the cursor is or belongs to.
 func (s *containers) fold() {
 	if r := s.current(); r != nil && !s.opts.Flat {
 		s.opts.Collapsed[r.Group] = !s.opts.Collapsed[r.Group]
@@ -237,8 +217,7 @@ func (s *containers) sortColumn() ([]table.Col, string, string) {
 }
 
 func (s *containers) title(m *Model) string {
-	order := s.arrow()
-	t := fmt.Sprintf("dop  %s  %s  sort: %s%s", m.tabs(), batch.Summary(m.snap), s.opts.Sort, order)
+	t := fmt.Sprintf("dop  %s  %s  sort: %s%s", m.tabs(), batch.Summary(m.snap), s.opts.Sort, s.arrow())
 	if m.snap.Fallback {
 		t += "  (stats API)"
 	}

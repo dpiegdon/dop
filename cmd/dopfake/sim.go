@@ -1,12 +1,11 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"math"
 	"math/rand/v2"
 	"time"
 
+	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/fakedocker"
 )
 
@@ -39,13 +38,14 @@ type container struct {
 	DownSince time.Time
 
 	c counters
-	// Instantaneous values from the last step.
+	// Instantaneous values from the last step, valid while running.
 	CPUNow, MemNow float64
 	PidsNow        uint64
-	startOffset    int     // ticks from Started to init's start time
-	phase          float64 // offsets the sine waves so containers differ
-	noise          float64 // smoothed noise, in cores
-	nextLog        time.Time
+
+	startOffset int     // ticks from Started to init's start time
+	phase       float64 // offsets the sine waves so containers differ
+	noise       float64 // smoothed noise, in cores
+	nextLog     time.Time
 }
 
 // host holds machine-wide cumulative CPU time per CPU, in USER_HZ ticks.
@@ -77,10 +77,9 @@ func newSim(d *fakedocker.Daemon, now time.Time) *sim {
 	s := &sim{d: d, start: now, boot: now.Add(-hostUptime), last: now, flipped: now, nextPid: 2817, rng: rand.New(rand.NewPCG(1, 2))}
 	s.addResources(now)
 	for i, sp := range scenario {
-		sum := sha256.Sum256([]byte("dopfake/" + sp.Name))
 		c := &container{
 			spec:        sp,
-			ID:          hex.EncodeToString(sum[:]),
+			ID:          objectID(sp.Name),
 			Started:     now.Add(-sp.Up),
 			Restarts:    sp.RestartCount,
 			State:       sp.State,
@@ -91,14 +90,15 @@ func newSim(d *fakedocker.Daemon, now time.Time) *sim {
 		}
 		if c.State == "running" {
 			c.Pid = s.allocPid()
-			c.seed(now)
+			// Counters start out consistent with the uptime.
+			c.advance(c.Up.Seconds(), c.clampCPU(c.CPU))
 			s.addTraffic(c, c.c.RxBytes, c.c.TxBytes, c.c.RxPk, c.c.TxPk)
 		}
 		s.containers = append(s.containers, c)
 		d.Set(c.docker(), "")
 		s.seedLogs(c, now)
 	}
-	// Give the host CPU counters a plausible history (a few days of uptime).
+	// Give the host CPU counters a plausible history.
 	for i := range s.host.cpu {
 		up := 3.2 * 24 * 3600 * 100.0
 		s.host.cpu[i] = [8]float64{up * 0.08, up * 0.001, up * 0.03, up * 0.88, up * 0.005, 0, up * 0.002, 0}
@@ -109,14 +109,6 @@ func newSim(d *fakedocker.Daemon, now time.Time) *sim {
 func (s *sim) allocPid() int {
 	s.nextPid += 100 + s.rng.IntN(900)
 	return s.nextPid
-}
-
-// seed gives a running container counters consistent with its uptime, so
-// totals look lived-in. A freshly started container starts from zero.
-func (c *container) seed(now time.Time) {
-	c.c = counters{}
-	up := now.Sub(c.Started).Seconds()
-	c.advance(up, c.clampCPU(c.CPU))
 }
 
 // clampCPU caps a CPU demand in cores at the container's quota.
@@ -157,7 +149,11 @@ func (c *container) advance(dt, cpu float64) {
 func (c *container) docker() fakedocker.Container {
 	var labels map[string]string
 	if c.Project != "" {
-		labels = compose(c.Project, c.Service, c.Index)
+		labels = map[string]string{
+			docker.LabelProject: c.Project,
+			docker.LabelService: c.Service,
+			docker.LabelNumber:  c.Index,
+		}
 	}
 	cmd := c.command()
 	return fakedocker.Container{
@@ -221,8 +217,7 @@ func (s *sim) step(now time.Time) (gone []stopped) {
 		}
 		// Smoothed noise: an exponential moving average of white noise.
 		c.noise = 0.9*c.noise + 0.1*(s.rng.Float64()*2-1)*0.1*(c.CPU+0.01)
-		cpu := c.CPU + c.CPUSwing*math.Sin(2*math.Pi*t/40+c.phase) + c.noise
-		c.CPUNow = c.clampCPU(cpu)
+		c.CPUNow = c.clampCPU(c.CPU + c.CPUSwing*math.Sin(2*math.Pi*t/40+c.phase) + c.noise)
 		c.MemNow = c.Mem + c.MemSwing*math.Sin(2*math.Pi*t/60+c.phase)
 		if c.MemLimit > 0 {
 			c.MemNow = min(c.MemNow, c.MemLimit-c.MemFile*0.4)
@@ -247,8 +242,7 @@ func (s *sim) step(now time.Time) (gone []stopped) {
 		s.flipHealth()
 	}
 
-	// Spread the CPU time over the CPUs with a slight, slowly drifting
-	// imbalance, normalized so the sum stays equal to total.
+	// Spread the CPU time over the CPUs with a slowly drifting imbalance.
 	var w [hostCPUs]float64
 	var wsum float64
 	for i := range w {
@@ -277,7 +271,6 @@ func (s *sim) lifecycle(c *container, now time.Time) []int {
 		c.ExitCode = 137
 		c.Pid = 0
 		c.DownSince = now
-		c.CPUNow, c.MemNow, c.PidsNow = 0, 0, 0
 		s.clearStats(c)
 		s.d.Set(c.docker(), "die")
 		s.emitNetworks(c, "disconnect")

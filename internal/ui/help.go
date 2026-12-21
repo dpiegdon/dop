@@ -62,11 +62,7 @@ type help struct {
 }
 
 func (s *help) refresh(m *Model) {
-	keys := make([]string, len(helpText))
-	for i := range keys {
-		keys[i] = string(rune(i))
-	}
-	s.list.sync(keys, m.bodyHeight())
+	s.list.sync(lineKeys(len(helpText)), m.bodyHeight())
 }
 
 func (s *help) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
@@ -86,14 +82,12 @@ func (s *help) lines(m *Model, height int) []string {
 	cols := table.Fit(helpCols, m.width)
 	var out []string
 	for i := s.list.offset; i < len(helpText) && len(out) < height; i++ {
-		var cells []table.Cell
 		keys, action, ok := strings.Cut(helpText[i], "\t")
 		if !ok {
-			heading := []table.Col{{Width: m.width}}
-			out = append(out, m.row(heading, []table.Cell{table.Styled(keys, table.Bold)}, table.Plain, s.list.is(i)))
+			out = append(out, m.row(lineCols(m.width), []table.Cell{table.Styled(keys, table.Bold)}, table.Plain, s.list.is(i)))
 			continue
 		}
-		cells = []table.Cell{nil, table.Text(keys), table.Text(action)}
+		cells := []table.Cell{nil, table.Text(keys), table.Text(action)}
 		out = append(out, m.row(cols, cells, table.Plain, s.list.is(i)))
 	}
 	return out

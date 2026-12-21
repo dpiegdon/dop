@@ -30,8 +30,8 @@ type detail struct {
 	list    list
 }
 
-func newDetail(kind, id string) screen {
-	s := &detail{kind: docker.Kind(kind), id: id, name: id}
+func newDetail(kind docker.Kind, id string) screen {
+	s := &detail{kind: kind, id: id, name: id}
 	if s.kind != docker.KindVolume {
 		s.name = table.ShortID(id)
 	}
@@ -61,6 +61,7 @@ func (s *detail) refresh(m *Model) {
 
 func (s *detail) close(m *Model) { setNetworkFocus(m, "") }
 
+// setNetworkFocus passes a changed focus to deps.SetNetworkFocus.
 func setNetworkFocus(m *Model, networkID string) {
 	if m.networkFocus == networkID {
 		return
@@ -79,7 +80,7 @@ func (s *detail) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 		case "enter", "right":
 			if i := s.list.index(); i >= 0 {
 				if to := s.rows[i]; to.id != "" {
-					m.push(newDetail(string(to.kind), to.id))
+					m.push(newDetail(to.kind, to.id))
 				}
 			}
 			return true, nil
@@ -135,9 +136,18 @@ func (s *detail) lines(m *Model, height int) []string {
 	return out
 }
 
-// lineCols lays out free-form lines as a single column width cells wide.
+// lineCols lays out free-form lines in a single column.
 func lineCols(width int) []table.Col {
 	return table.Fit([]table.Col{{Width: 1, Flex: true}}, width)
+}
+
+// lineKeys returns list keys for n lines that never move.
+func lineKeys(n int) []string {
+	keys := make([]string, n)
+	for i := range keys {
+		keys[i] = strconv.Itoa(i)
+	}
+	return keys
 }
 
 // rawMsg carries the answer to the request made by one raw view.
@@ -174,11 +184,7 @@ func (s *raw) message(m *Model, msg tea.Msg) {
 
 func (s *raw) refresh(m *Model) {
 	s.cols = lineCols(m.width)
-	keys := make([]string, len(s.text))
-	for i := range keys {
-		keys[i] = strconv.Itoa(i)
-	}
-	s.list.sync(keys, m.bodyHeight())
+	s.list.sync(lineKeys(len(s.text)), m.bodyHeight())
 }
 
 func (s *raw) capturing() bool { return false }
@@ -207,7 +213,7 @@ func (s *raw) lines(m *Model, height int) []string {
 	return out
 }
 
-// detailLine is one line of a detail pane; id is empty unless it is a link.
+// detailLine is one line of a detail screen; id is empty unless it is a link.
 type detailLine struct {
 	key  string // identifies the line across snapshots
 	cell table.Cell
@@ -252,7 +258,7 @@ func detailLines(snap *table.Snapshot, kind docker.Kind, id string, showEnv bool
 	return "", nil
 }
 
-// detailBuilder collects the lines of a detail pane.
+// detailBuilder collects the lines of a detail screen.
 type detailBuilder struct {
 	snap    *table.Snapshot
 	section string
@@ -273,6 +279,7 @@ func (b *detailBuilder) add(ident string, line detailLine) {
 	b.lines = append(b.lines, line)
 }
 
+// begin opens a section with its heading.
 func (b *detailBuilder) begin(section string) {
 	b.section = section
 	b.add("", detailLine{cell: table.Styled(section, table.Bold)})

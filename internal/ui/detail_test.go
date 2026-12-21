@@ -13,11 +13,9 @@ import (
 
 func openDetail(deps Deps, kind docker.Kind, id string) Model {
 	m := openResources(deps, 140)
-	m.push(newDetail(string(kind), id))
+	m.push(newDetail(kind, id))
 	return m
 }
-
-const webID, dbID = "aaaaaaaaaaaa1111", "bbbbbbbbbbbb2222"
 
 // moveTo puts the cursor on the link to the given object.
 func moveTo(t *testing.T, m Model, kind docker.Kind, id string) Model {
@@ -176,7 +174,7 @@ func TestRawJSON(t *testing.T) {
 	// An answer for a view that was left must not show up in the next one.
 	m, stale := pressRaw(t, m)
 	m = send(m, key("esc"), key("esc"))
-	m.push(newDetail("volume", "shop_data"))
+	m.push(newDetail(docker.KindVolume, "shop_data"))
 	m, cmd = pressRaw(t, m)
 	m = send(m, stale())
 	wantView(t, m, "dop  volume: shop_data  (raw)", "loading…")

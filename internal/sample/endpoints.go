@@ -22,9 +22,9 @@ type endpointState struct {
 	target EndpointTarget
 	iface  string // interface with the target's MAC, "" if unknown or Only
 
-	hasBase bool
-	time    time.Time
-	base    [2]uint64 // rx, tx
+	hasBase  bool
+	baseTime time.Time
+	base     [2]uint64 // rx, tx
 
 	hasRate bool
 	rate    IfRate
@@ -33,7 +33,7 @@ type endpointState struct {
 // EndpointRates returns the traffic of each target on its network, by
 // container ID. A target is absent until it has been read twice, when a
 // counter went backwards, and when its interface cannot be determined.
-// State for targets not in targets is discarded.
+// State for containers not in targets is discarded.
 func (s *Sampler) EndpointRates(now time.Time, targets []EndpointTarget) map[string]IfRate {
 	states := make(map[string]*endpointState, len(targets))
 	rates := make(map[string]IfRate, len(targets))
@@ -42,7 +42,7 @@ func (s *Sampler) EndpointRates(now time.Time, targets []EndpointTarget) map[str
 		if st == nil || st.target != t {
 			st = &endpointState{target: t}
 		}
-		if !st.hasBase || now.Sub(st.time) >= minInterval {
+		if !st.hasBase || now.Sub(st.baseTime) >= minInterval {
 			cur, ok := s.readEndpoint(st)
 			if !ok {
 				continue
@@ -58,14 +58,16 @@ func (s *Sampler) EndpointRates(now time.Time, targets []EndpointTarget) map[str
 	return rates
 }
 
+// update computes the rate from the baseline to cur and makes cur the new
+// baseline.
 func (st *endpointState) update(now time.Time, cur [2]uint64) {
 	b := st.base
 	st.hasRate = st.hasBase && cur[0] >= b[0] && cur[1] >= b[1]
 	if st.hasRate {
-		secs := now.Sub(st.time).Seconds()
+		secs := now.Sub(st.baseTime).Seconds()
 		st.rate = IfRate{Rx: float64(cur[0]-b[0]) / secs, Tx: float64(cur[1]-b[1]) / secs}
 	}
-	st.hasBase, st.time, st.base = true, now, cur
+	st.hasBase, st.baseTime, st.base = true, now, cur
 }
 
 // readEndpoint reads the byte counters of st's target, looking up its

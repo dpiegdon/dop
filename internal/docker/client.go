@@ -1,11 +1,10 @@
 // Package docker holds a minimal Docker Engine API client and an in-memory
-// container model that is kept current from the daemon's event stream.
-//
-// Only the few read-only endpoints dop needs are implemented, so the official
-// client module and its dependency tree are not required.
+// model of containers, networks, volumes and images that is kept current from
+// the daemon's event stream.
 package docker
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -15,7 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -87,6 +86,16 @@ func (c *Client) Host() string { return c.host }
 // probably runs on this machine.
 func (c *Client) Local() bool { return c.local }
 
+// StatusError is a non-200 answer from the daemon.
+type StatusError struct {
+	Code    int
+	Message string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("docker: %d %s", e.Code, e.Message)
+}
+
 func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
 	u := c.scheme + "://docker" + path
 	if len(query) > 0 {
@@ -113,16 +122,6 @@ func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.
 		return nil, &StatusError{Code: resp.StatusCode, Message: msg}
 	}
 	return resp, nil
-}
-
-// StatusError is a non-200 answer from the daemon.
-type StatusError struct {
-	Code    int
-	Message string
-}
-
-func (e *StatusError) Error() string {
-	return fmt.Sprintf("docker: %d %s", e.Code, e.Message)
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values, out any) error {
@@ -156,16 +155,13 @@ type inspectJSON struct {
 	Image        string
 	Path         string
 	Args         []string
-	Created      time.Time
 	RestartCount int
 	State        struct {
-		Status     string
-		Pid        int
-		ExitCode   int
-		OOMKilled  bool
-		StartedAt  time.Time
-		FinishedAt time.Time
-		Health     *struct {
+		Status    string
+		Pid       int
+		ExitCode  int
+		StartedAt time.Time
+		Health    *struct {
 			Status string
 		}
 	}
@@ -205,13 +201,10 @@ func (c *Client) Inspect(ctx context.Context, id string) (*Container, error) {
 		Name:         strings.TrimPrefix(in.Name, "/"),
 		Image:        in.Config.Image,
 		Labels:       in.Config.Labels,
-		Created:      in.Created,
 		State:        in.State.Status,
 		Pid:          in.State.Pid,
 		ExitCode:     in.State.ExitCode,
-		OOMKilled:    in.State.OOMKilled,
 		StartedAt:    in.State.StartedAt,
-		FinishedAt:   in.State.FinishedAt,
 		RestartCount: in.RestartCount,
 		NetworkMode:  in.HostConfig.NetworkMode,
 
@@ -226,7 +219,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (*Container, error) {
 		RestartPolicy: in.HostConfig.RestartPolicy.Name,
 		TTY:           in.Config.Tty,
 	}
-	sort.Slice(ct.Mounts, func(i, j int) bool { return ct.Mounts[i].Destination < ct.Mounts[j].Destination })
+	slices.SortFunc(ct.Mounts, func(a, b Mount) int { return cmp.Compare(a.Destination, b.Destination) })
 	switch hc := in.HostConfig; {
 	case hc.NanoCpus > 0:
 		ct.CPULimit = float64(hc.NanoCpus) / 1e9
@@ -259,9 +252,9 @@ func (ev *Event) when() time.Time {
 	return time.Unix(ev.Time, 0)
 }
 
-// Events streams container, network, volume and image events to fn until ctx ends or the stream breaks.
-// ready is called once the stream is established, before the first event;
-// an error from it ends the stream.
+// Events streams container, network, volume and image events to fn until ctx
+// ends or the stream breaks. ready is called once the stream is established,
+// before the first event; an error from it ends the stream.
 func (c *Client) Events(ctx context.Context, ready func() error, fn func(Event)) error {
 	filters, _ := json.Marshal(map[string][]string{
 		"type": {string(KindContainer), string(KindNetwork), string(KindVolume), string(KindImage)},
@@ -271,10 +264,8 @@ func (c *Client) Events(ctx context.Context, ready func() error, fn func(Event))
 		return err
 	}
 	defer resp.Body.Close()
-	if ready != nil {
-		if err := ready(); err != nil {
-			return err
-		}
+	if err := ready(); err != nil {
+		return err
 	}
 	dec := json.NewDecoder(resp.Body)
 	for {

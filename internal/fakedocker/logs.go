@@ -30,15 +30,11 @@ type logLine struct {
 	text   string
 }
 
-// container returns the log of id, creating it if needed. The caller holds
-// s.mu.
+// container returns the log of id, creating it if needed; s.mu must be held.
 func (s *logState) container(id string) *containerLog {
 	l := s.containers[id]
 	if l == nil {
 		l = &containerLog{changed: make(chan struct{})}
-		if s.containers == nil {
-			s.containers = map[string]*containerLog{}
-		}
 		s.containers[id] = l
 	}
 	return l
@@ -87,8 +83,7 @@ func (d *Daemon) serveLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The stop count is read before the state, so that a stop in between
-	// is noticed.
+	// Read the stop count before the state, to notice a stop in between.
 	d.logs.mu.Lock()
 	l := d.logs.container(id)
 	stops := l.stops
@@ -102,7 +97,7 @@ func (d *Daemon) serveLogs(w http.ResponseWriter, r *http.Request) {
 	c, found := d.containers[id]
 	d.mu.Unlock()
 	if !found {
-		writeJSON(w, http.StatusNotFound, map[string]string{"message": "No such container: " + id})
+		notFound(w, "No such container: %s", id)
 		return
 	}
 	follow := isTrue(query.Get("follow")) && running(c)

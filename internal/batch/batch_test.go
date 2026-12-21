@@ -35,8 +35,7 @@ func TestWrite(t *testing.T) {
 	if err := Write(&out, snap, table.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(out.String(), "\n")
-	want := []string{
+	checkLines(t, out.String(), []string{
 		"dop 12:30:00 2 containers (1 running) CPU 2.3 of 8 cores MEM 6.0G/16G",
 		"error: connection lost",
 		"NAME STATE HEALTH CPU% CPU/LIMIT MEM MEM/LIMIT NET rx/tx DISK r/w PIDS",
@@ -45,12 +44,18 @@ func TestWrite(t *testing.T) {
 		"▼ (standalone) 0/1 up",
 		"└ old exited (2)",
 		"", "",
-	}
+	})
+}
+
+// checkLines compares the lines of out with runs of spaces collapsed; column
+// alignment is covered in package table.
+func checkLines(t *testing.T, out string, want []string) {
+	t.Helper()
+	lines := strings.Split(out, "\n")
 	if len(lines) != len(want) {
-		t.Fatalf("got %d lines, want %d:\n%s", len(lines), len(want), out.String())
+		t.Fatalf("got %d lines, want %d:\n%s", len(lines), len(want), out)
 	}
 	for i := range want {
-		// Compare cell contents; column alignment is covered in package table.
 		if got := strings.Join(strings.Fields(lines[i]), " "); got != want[i] {
 			t.Errorf("line %d:\ngot  %q\nwant %q", i, got, want[i])
 		}

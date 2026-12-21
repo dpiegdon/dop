@@ -1,12 +1,11 @@
-// Package table turns a snapshot of containers and their metrics into the
-// rows both the TUI and the batch output display: grouped by compose project,
-// filtered and sorted.
+// Package table turns a snapshot into the rows, columns and cells the TUI and
+// the batch output display. It has no terminal code.
 package table
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/dpiegdon/dop/internal/docker"
@@ -66,7 +65,7 @@ func (k SortKey) String() string {
 	return [...]string{"name", "cpu", "mem", "net", "disk", "pids"}[k]
 }
 
-// Next returns the key after k, wrapping around; Prev the one before.
+// Next returns the key after k, wrapping around.
 func (k SortKey) Next() SortKey { return (k + 1) % numSortKeys }
 
 // Prev returns the key before k, wrapping around.
@@ -88,13 +87,13 @@ type Options struct {
 	// Reverse flips the natural order, which is ascending for names and
 	// descending for usage.
 	Reverse     bool
-	Flat        bool            // no project rows
+	Flat        bool            // no group rows
 	RunningOnly bool            // hide containers that are not running
 	Filter      string          // case-insensitive substring of name, project or image
 	Collapsed   map[string]bool // group keys whose containers are hidden
 }
 
-// RowKind distinguishes project rows from container rows.
+// RowKind distinguishes group rows from container rows.
 type RowKind int
 
 // Row kinds.
@@ -106,7 +105,7 @@ const (
 // StandaloneKey is the group key of containers without a compose project.
 const StandaloneKey = "\x00standalone"
 
-// Row is one line of the table.
+// Row is one line of the container table.
 type Row struct {
 	Kind RowKind
 	// Key identifies the row across snapshots: "g:<group key>" or
@@ -157,30 +156,27 @@ func ServiceKey(project, service string) string { return project + "\x00" + serv
 
 // Build returns the rows to display for snap under opts.
 func Build(snap Snapshot, opts Options) []Row {
-	filter := strings.ToLower(opts.Filter)
-	less := func(a, b *Row) bool {
-		if c := compare(a, b, opts.Sort); c != 0 {
-			return (c < 0) != opts.Reverse
+	order := func(a, b *Row) int {
+		c := compareRows(a, b, opts.Sort)
+		if opts.Reverse {
+			c = -c
 		}
-		return a.Name < b.Name
+		return cmp.Or(c, cmp.Compare(a.Name, b.Name))
 	}
 
 	projects := map[string]*node{}
 	services := map[string]*node{}
-	var order []*node
+	var groups []*node // projects in order of appearance
 	var flat []Row
 	for i := range snap.Entries {
 		e := &snap.Entries[i]
 		c := e.C
-		key := c.Project()
-		if key == "" {
-			key = StandaloneKey
-		}
+		key := cmp.Or(c.Project(), StandaloneKey)
 		p := projects[key]
 		if p == nil {
 			p = &node{row: Row{Kind: RowGroup, Key: "g:" + key, Group: key, Name: GroupName(key)}}
 			projects[key] = p
-			order = append(order, p)
+			groups = append(groups, p)
 		}
 		// A service node is created for every compose service and
 		// dissolved below unless it shows more than one container.
@@ -202,7 +198,7 @@ func Build(snap Snapshot, opts Options) []Row {
 		if opts.RunningOnly && !c.Running() {
 			continue
 		}
-		if filter != "" && !matches(c, filter) {
+		if !contains(opts.Filter, c.Name, c.Project(), c.Image) {
 			continue
 		}
 		leaf := &node{row: Row{Kind: RowContainer, Key: "c:" + c.ID, Group: key, Name: c.Name, Container: c, Metrics: e.M}}
@@ -220,16 +216,10 @@ func Build(snap Snapshot, opts Options) []Row {
 		svc.children = append(svc.children, leaf)
 	}
 	if opts.Flat {
-		sort.SliceStable(flat, func(i, j int) bool { return less(&flat[i], &flat[j]) })
+		slices.SortStableFunc(flat, func(a, b Row) int { return order(&a, &b) })
 		return flat
 	}
 
-	sortNodes := func(nodes []*node) {
-		sort.SliceStable(nodes, func(i, j int) bool { return less(&nodes[i].row, &nodes[j].row) })
-		for i, n := range nodes {
-			n.row.Last = i == len(nodes)-1
-		}
-	}
 	// Containers of a service go by the service name, numbered when the
 	// service has (or had) more than one.
 	rename := func(svc, leaf *node) {
@@ -240,7 +230,7 @@ func Build(snap Snapshot, opts Options) []Row {
 		}
 	}
 	var visible []*node
-	for _, p := range order {
+	for _, p := range groups {
 		children := p.children[:0]
 		for _, n := range p.children {
 			switch {
@@ -267,13 +257,15 @@ func Build(snap Snapshot, opts Options) []Row {
 			visible = append(visible, p)
 		}
 	}
-	sort.SliceStable(visible, func(i, j int) bool {
-		// Standalone containers are not a project; keep them at the end
-		// wherever their sum would sort.
-		if si, sj := visible[i].row.Group == StandaloneKey, visible[j].row.Group == StandaloneKey; si != sj {
-			return sj
+	slices.SortStableFunc(visible, func(a, b *node) int {
+		// Standalone containers go last under every sort key.
+		if a.row.Group == StandaloneKey {
+			return 1
 		}
-		return less(&visible[i].row, &visible[j].row)
+		if b.row.Group == StandaloneKey {
+			return -1
+		}
+		return order(&a.row, &b.row)
 	})
 
 	var rows []Row
@@ -287,8 +279,9 @@ func Build(snap Snapshot, opts Options) []Row {
 		if n.row.Collapsed {
 			return
 		}
-		sortNodes(n.children)
-		for _, c := range n.children {
+		slices.SortStableFunc(n.children, func(a, b *node) int { return order(&a.row, &b.row) })
+		for i, c := range n.children {
+			c.row.Last = i == len(n.children)-1
 			emit(c, n.row.Last)
 		}
 	}
@@ -304,12 +297,6 @@ func GroupName(key string) string {
 		return "(standalone)"
 	}
 	return key
-}
-
-func matches(c *docker.Container, filter string) bool {
-	return strings.Contains(strings.ToLower(c.Name), filter) ||
-		strings.Contains(strings.ToLower(c.Project()), filter) ||
-		strings.Contains(strings.ToLower(c.Image), filter)
 }
 
 // add accumulates usage (not limits) of m into sum.
@@ -333,28 +320,22 @@ func add(sum *sample.Metrics, m sample.Metrics) {
 	}
 }
 
-// compare orders a before b (negative) in the natural direction of key.
-func compare(a, b *Row, key SortKey) int {
-	var x, y float64
+// compareRows orders a before b (negative) in the natural direction of key.
+func compareRows(a, b *Row, key SortKey) int {
+	x, y := &a.Metrics, &b.Metrics
 	switch key {
 	case SortName:
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Compare(a.Name, b.Name)
 	case SortCPU:
-		x, y = a.Metrics.CPUPercent, b.Metrics.CPUPercent
+		return cmp.Compare(y.CPUPercent, x.CPUPercent)
 	case SortMem:
-		x, y = float64(a.Metrics.MemUsage), float64(b.Metrics.MemUsage)
+		return cmp.Compare(y.MemUsage, x.MemUsage)
 	case SortNet:
-		x, y = a.Metrics.NetRx+a.Metrics.NetTx, b.Metrics.NetRx+b.Metrics.NetTx
+		return cmp.Compare(y.NetRx+y.NetTx, x.NetRx+x.NetTx)
 	case SortDisk:
-		x, y = a.Metrics.DiskRead+a.Metrics.DiskWrite, b.Metrics.DiskRead+b.Metrics.DiskWrite
+		return cmp.Compare(y.DiskRead+y.DiskWrite, x.DiskRead+x.DiskWrite)
 	case SortPids:
-		x, y = float64(a.Metrics.Pids), float64(b.Metrics.Pids)
-	}
-	switch {
-	case x > y:
-		return -1
-	case x < y:
-		return 1
+		return cmp.Compare(y.Pids, x.Pids)
 	}
 	return 0
 }

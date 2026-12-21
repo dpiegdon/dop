@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,24 +41,13 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// names returns "name:state" for every container.
 func names(s *docker.Store) []string {
 	var out []string
 	for _, c := range s.Containers() {
 		out = append(out, c.Name+":"+c.State)
 	}
 	return out
-}
-
-func equal(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestInspectFields(t *testing.T) {
@@ -94,7 +84,7 @@ func TestStoreFollowsEvents(t *testing.T) {
 	go s.Run(ctx)
 
 	waitFor(t, "initial sync", func() bool {
-		return equal(names(s), []string{"alpha:running", "beta:exited"})
+		return slices.Equal(names(s), []string{"alpha:running", "beta:exited"})
 	})
 
 	d.Set(fakedocker.Container{ID: "c", Name: "gamma", State: "running"}, "start")
@@ -102,7 +92,7 @@ func TestStoreFollowsEvents(t *testing.T) {
 
 	d.Set(fakedocker.Container{ID: "a", Name: "alpha", State: "exited", ExitCode: 1}, "die")
 	waitFor(t, "state change", func() bool {
-		return equal(names(s), []string{"alpha:exited", "beta:exited", "gamma:running"})
+		return slices.Equal(names(s), []string{"alpha:exited", "beta:exited", "gamma:running"})
 	})
 
 	// exec events must not trigger an inspect: change the state silently
@@ -110,23 +100,23 @@ func TestStoreFollowsEvents(t *testing.T) {
 	d.Set(fakedocker.Container{ID: "b", Name: "beta", State: "running"}, "exec_start: sh")
 	d.Remove("c")
 	waitFor(t, "removal", func() bool { return len(s.Containers()) == 2 })
-	if !equal(names(s), []string{"alpha:exited", "beta:exited"}) {
+	if !slices.Equal(names(s), []string{"alpha:exited", "beta:exited"}) {
 		t.Fatalf("exec event caused a refresh: %v", names(s))
 	}
 }
 
 func TestStoreReconnects(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "docker.sock")
-	listen := func() (*fakedocker.Daemon, net.Listener) {
+	listen := func() *fakedocker.Daemon {
 		l, err := net.Listen("unix", sock)
 		if err != nil {
 			t.Fatal(err)
 		}
 		d := fakedocker.New()
 		go d.Serve(l)
-		return d, l
+		return d
 	}
-	d1, _ := listen()
+	d1 := listen()
 	d1.Set(fakedocker.Container{ID: "a", Name: "alpha", State: "running"}, "")
 
 	c, err := docker.NewClient("unix://" + sock)
@@ -145,12 +135,12 @@ func TestStoreReconnects(t *testing.T) {
 	d1.Close()
 	waitFor(t, "connection error", func() bool { return s.Err() != nil })
 
-	d2, _ := listen()
+	d2 := listen()
 	defer d2.Close()
 	d2.Set(fakedocker.Container{ID: "b", Name: "beta", State: "running"}, "")
 	d2.SetVolume(fakedocker.Volume{Name: "data"}, "")
 	waitFor(t, "resync after reconnect", func() bool {
-		return s.Err() == nil && equal(names(s), []string{"beta:running"})
+		return s.Err() == nil && slices.Equal(names(s), []string{"beta:running"})
 	})
 	if len(s.Volumes()) != 1 {
 		t.Errorf("volumes were not resynced: %v", s.Volumes())

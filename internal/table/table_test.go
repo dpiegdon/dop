@@ -118,11 +118,11 @@ func TestFormat(t *testing.T) {
 	if got != want {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
-	cpuFlag, memFlag := got.Flags()
-	if s := LimitText(got.CPUFrac, got.CPULimit, cpuFlag); s != "100% of 0.5 T" {
+	cpuFlag, memFlag := got.flags()
+	if s := limitText(got.CPUFrac, got.CPULimit, cpuFlag); s != "100% of 0.5 T" {
 		t.Errorf("cpu limit text %q", s)
 	}
-	if s := LimitText(got.MemFrac, got.MemLimit, memFlag); s != "75% of 1.0G !" {
+	if s := limitText(got.MemFrac, got.MemLimit, memFlag); s != "75% of 1.0G !" {
 		t.Errorf("mem limit text %q", s)
 	}
 
@@ -233,10 +233,10 @@ func TestCleanAndSparkline(t *testing.T) {
 	if got := Clean("ok \x1b[31mred\nline\xff"); got != "ok ?[31mred?line?" {
 		t.Errorf("Clean: %q", got)
 	}
-	if got := Sparkline([]float64{0, 50, 100, 25}, 10); got != "▁▅█▃" {
+	if got := sparkline([]float64{0, 50, 100, 25}, 10); got != "▁▅█▃" {
 		t.Errorf("Sparkline: %q", got)
 	}
-	if got := Sparkline([]float64{1, 2}, 10); got != "▂▂" {
+	if got := sparkline([]float64{1, 2}, 10); got != "▂▂" {
 		t.Errorf("Sparkline below floor: %q", got)
 	}
 }

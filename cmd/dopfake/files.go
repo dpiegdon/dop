@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// tree knows where the fake cgroup and /proc trees live.
+// tree holds the roots of the fake cgroup and /proc trees.
 type tree struct {
 	cgroup, proc string
 }
@@ -47,7 +47,7 @@ func (t tree) writeAll(s *sim) error {
 	return t.writeHost(&s.host)
 }
 
-// remove deletes the files of a container that stopped while having pids.
+// remove deletes the files of a stopped container.
 func (t tree) remove(st stopped) error {
 	if err := os.RemoveAll(filepath.Join(t.cgroup, st.c.cgroupPath())); err != nil {
 		return err
@@ -63,14 +63,10 @@ func (t tree) remove(st stopped) error {
 func (t tree) writeContainer(c *container, boot time.Time) error {
 	pidDir := filepath.Join(t.proc, strconv.Itoa(c.Pid))
 	cgDir := filepath.Join(t.cgroup, c.cgroupPath())
-	if err := os.MkdirAll(filepath.Join(pidDir, "net"), 0o755); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Join(pidDir, "root/etc"), 0o755); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(cgDir, 0o755); err != nil {
-		return err
+	for _, dir := range []string{filepath.Join(pidDir, "net"), filepath.Join(pidDir, "root/etc"), cgDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
 	}
 	// Processes first, so that cgroup.procs only lists existing ones.
 	for _, p := range c.processes(boot) {

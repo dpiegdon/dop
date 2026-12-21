@@ -8,8 +8,7 @@ import (
 	"github.com/dpiegdon/dop/internal/table"
 )
 
-// WriteProcs prints the processes of the container the snapshot carries them
-// for.
+// WriteProcs prints the processes of the container snap.ProcsFor.
 func WriteProcs(w io.Writer, snap table.Snapshot, opts table.ProcOptions) error {
 	name, found := snap.ProcsFor, false
 	for _, e := range snap.Entries {
@@ -24,13 +23,11 @@ func WriteProcs(w io.Writer, snap table.Snapshot, opts table.ProcOptions) error 
 		fmt.Fprintf(&b, "error: %v\n", snap.Err)
 	}
 	if found && snap.ProcsOK {
-		cols := table.Fit(table.ProcCols(), Width)
-		b.WriteString(strings.TrimRight(table.HeaderLine(cols), " "))
-		b.WriteByte('\n')
+		cols := table.Fit(table.ProcCols(), lineWidth)
+		writeLine(&b, table.HeaderLine(cols))
 		rows := table.BuildProcs(snap.Procs, opts)
 		for i := range rows {
-			b.WriteString(strings.TrimRight(table.Line(cols, rows[i].Grid(), table.Plain, nil), " "))
-			b.WriteByte('\n')
+			writeLine(&b, table.Line(cols, rows[i].Grid(), table.Plain, nil))
 		}
 	} else {
 		b.WriteString("process list not available\n")

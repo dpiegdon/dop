@@ -5,13 +5,14 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/table"
 )
 
 // procs lists the processes inside one container.
 type procs struct {
 	id      string
-	name    string // last known, to keep the title when the container goes away
+	name    string // last known, kept when the container goes away
 	focused bool   // the collector was asked for this container's processes
 
 	entry *table.Entry // nil when the container is gone
@@ -26,7 +27,7 @@ type procs struct {
 }
 
 func newProcs(containerID string) screen {
-	return &procs{id: containerID, name: containerID[:min(len(containerID), 12)]}
+	return &procs{id: containerID, name: table.ShortID(containerID)}
 }
 
 func (s *procs) refresh(m *Model) {
@@ -83,14 +84,13 @@ func setFocus(m *Model, containerID string) {
 func (s *procs) capturing() bool { return s.filter.typing }
 
 func (s *procs) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
-	used := true
 	switch {
 	case s.filter.key(msg):
 	case s.list.navigate(msg, m.bodyHeight()):
 	default:
 		switch msg.String() {
 		case "i":
-			m.push(newDetail("container", s.id))
+			m.push(newDetail(docker.KindContainer, s.id))
 			return true, nil
 		case "l":
 			m.push(newLogs(s.id))
@@ -104,13 +104,27 @@ func (s *procs) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 		case "t":
 			s.opts.Tree = !s.opts.Tree
 		default:
-			used = false
+			return false, nil
 		}
 	}
-	if used {
-		s.refresh(m)
+	s.refresh(m)
+	return true, nil
+}
+
+// arrow is "↑" when rows ascend in the sort column, "↓" when they descend.
+func (s *procs) arrow() string {
+	if (s.opts.Sort == table.ProcPID || s.opts.Sort == table.ProcName) != s.opts.Reverse {
+		return "↑"
 	}
-	return used, nil
+	return "↓"
+}
+
+func (s *procs) sortColumn() ([]table.Col, string, string) {
+	title := [...]string{
+		table.ProcCPU: "CPU%", table.ProcMem: "RSS", table.ProcPID: "PID",
+		table.ProcIO: "WRITE/s", table.ProcName: "COMMAND",
+	}[s.opts.Sort]
+	return s.cols, title, s.arrow()
 }
 
 func (s *procs) title(m *Model) string {
@@ -124,27 +138,11 @@ func (s *procs) title(m *Model) string {
 		}
 		t += "   MEM " + table.Bytes(float64(s.entry.M.MemUsage))
 	}
-	order := "↓"
-	if (s.opts.Sort == table.ProcPID || s.opts.Sort == table.ProcName) != s.opts.Reverse {
-		order = "↑"
-	}
-	t += fmt.Sprintf("   sort: %s%s", s.opts.Sort, order)
+	t += fmt.Sprintf("   sort: %s%s", s.opts.Sort, s.arrow())
 	if s.opts.Tree {
 		t += "   tree"
 	}
 	return t
-}
-
-func (s *procs) sortColumn() ([]table.Col, string, string) {
-	title := [...]string{
-		table.ProcCPU: "CPU%", table.ProcMem: "RSS", table.ProcPID: "PID",
-		table.ProcIO: "WRITE/s", table.ProcName: "COMMAND",
-	}[s.opts.Sort]
-	arrow := "↓"
-	if (s.opts.Sort == table.ProcPID || s.opts.Sort == table.ProcName) != s.opts.Reverse {
-		arrow = "↑"
-	}
-	return s.cols, title, arrow
 }
 
 func (s *procs) header(*Model) string {

@@ -67,9 +67,7 @@ func readPasswd(dir string) ([]byte, error) {
 // Lines without a name or a terminated numeric UID field are skipped.
 func parsePasswd(data []byte) map[int]string {
 	names := map[int]string{}
-	for len(data) > 0 {
-		var line []byte
-		line, data = nextLine(data)
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		name, rest, _ := bytes.Cut(line, []byte(":"))
 		_, rest, _ = bytes.Cut(rest, []byte(":"))
 		field, _, terminated := bytes.Cut(rest, []byte(":"))

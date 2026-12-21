@@ -52,9 +52,7 @@ func (s *Sampler) cgroupFromProc(t Target) string {
 		return ""
 	}
 	var path string
-	for len(data) > 0 {
-		var line []byte
-		line, data = nextLine(data)
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		if p, ok := bytes.CutPrefix(line, []byte("0::")); ok {
 			path = string(bytes.TrimSpace(p))
 			break
@@ -62,7 +60,7 @@ func (s *Sampler) cgroupFromProc(t Target) string {
 	}
 	path = containerCgroupPath(path, t.ID)
 	// The root cgroup would make the container look like the whole host.
-	if path == "" || path == "/" || !strings.HasPrefix(path, "/") {
+	if path == "/" || !strings.HasPrefix(path, "/") {
 		return ""
 	}
 	dir := filepath.Join(s.cfg.CgroupRoot, filepath.Clean(path))
@@ -161,23 +159,15 @@ func parseCPUMax(data []byte) float64 {
 
 // parseIOStat sums rbytes and wbytes over all devices.
 func parseIOStat(data []byte) (rbytes, wbytes uint64) {
-	for len(data) > 0 {
-		var line []byte
-		line, data = nextLine(data)
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		_, line = nextField(line) // device MAJ:MIN
-		for len(line) > 0 {
-			var f []byte
-			f, line = nextField(line)
-			k, v, ok := bytes.Cut(f, []byte("="))
-			if !ok {
-				continue
-			}
+		for f := range bytes.FieldsSeq(line) {
+			k, v, _ := bytes.Cut(f, []byte("="))
+			n, _ := parseUint(v)
 			switch string(k) {
 			case "rbytes":
-				n, _ := parseUint(v)
 				rbytes += n
 			case "wbytes":
-				n, _ := parseUint(v)
 				wbytes += n
 			}
 		}
@@ -207,29 +197,14 @@ func (s *Sampler) readNetDev(pid int) (rx, tx uint64, ok bool) {
 // parseNetDev calls fn with the byte counters of every interface in data,
 // which has the format of /proc/net/dev.
 func parseNetDev(data []byte, fn func(name []byte, rx, tx uint64)) {
-	_, data = nextLine(data) // two header lines
-	_, data = nextLine(data)
-	for len(data) > 0 {
-		var line []byte
-		line, data = nextLine(data)
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		name, rest, found := bytes.Cut(line, []byte(":"))
-		if !found {
+		f := bytes.Fields(rest)   // 8 receive counters, then 8 transmit counters
+		if !found || len(f) < 9 { // the header lines have no colon
 			continue
 		}
-		// Fields: 8 receive counters, then 8 transmit counters.
-		var f []byte
-		var vals [9]uint64
-		n := 0
-		for n < len(vals) {
-			f, rest = nextField(rest)
-			if len(f) == 0 {
-				break
-			}
-			vals[n], _ = parseUint(f)
-			n++
-		}
-		if n == len(vals) {
-			fn(bytes.TrimSpace(name), vals[0], vals[8])
-		}
+		rx, _ := parseUint(f[0])
+		tx, _ := parseUint(f[8])
+		fn(bytes.TrimSpace(name), rx, tx)
 	}
 }

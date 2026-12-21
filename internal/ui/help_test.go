@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/table"
 )
 
@@ -46,16 +47,12 @@ func TestHelpScreen(t *testing.T) {
 
 func TestHelpFitsNarrowTerminal(t *testing.T) {
 	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 50, Height: 60}, snapshot(60, 30), key("?"))
-	for i, line := range strings.Split(m.View(), "\n") {
-		if n := len([]rune(stripANSI(line))); n > 50 {
-			t.Errorf("line %d is %d cells wide: %q", i, n, line)
-		}
-	}
+	wantWidth(t, "help", m, 50)
 }
 
 func TestHintsStartWithTheirKey(t *testing.T) {
 	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 120, Height: 12}, snapshot(60, 30))
-	screens := []screen{m.top(), newProcs("solo"), newLogs("solo"), newDetail("container", "solo"), &help{}, newNetworks()}
+	screens := []screen{m.top(), newProcs("solo"), newLogs("solo"), newDetail(docker.KindContainer, "solo"), &help{}, newNetworks()}
 	for _, s := range screens {
 		for _, item := range strings.Split(s.help(&m), "  ") {
 			key, desc, ok := strings.Cut(item, " ")

@@ -2,6 +2,7 @@ package fakedocker
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -169,7 +170,7 @@ func (d *Daemon) RemoveImage(id string) {
 	d.mu.Lock()
 	delete(d.images, id)
 	d.mu.Unlock()
-	// The daemon has no tag left to name the image by at this point.
+	// By now the daemon has no tag left to name the image by.
 	d.EmitEvent("image", "delete", id, imageAttrs(Image{ID: id}))
 }
 
@@ -326,7 +327,7 @@ func (d *Daemon) diskUsage(w http.ResponseWriter, r *http.Request) {
 		out["UsageData"] = map[string]any{"Size": v.Size, "RefCount": 1}
 		return out
 	})
-	if verbose, _ := strconv.ParseBool(r.URL.Query().Get("verbose")); verbose {
+	if isTrue(r.URL.Query().Get("verbose")) {
 		writeJSON(w, http.StatusOK, map[string]any{"VolumeUsage": map[string]any{"Items": items}})
 		return
 	}
@@ -337,14 +338,9 @@ func (d *Daemon) diskUsage(w http.ResponseWriter, r *http.Request) {
 func collect[T any](d *Daemon, m map[string]T, render func(T) map[string]any) []map[string]any {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	out := make([]map[string]any, len(keys))
-	for i, k := range keys {
-		out[i] = render(m[k])
+	out := make([]map[string]any, 0, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, render(m[k]))
 	}
 	return out
 }
@@ -409,8 +405,4 @@ func endpointsJSON(eps []Endpoint) map[string]any {
 		}
 	}
 	return out
-}
-
-func notFound(w http.ResponseWriter, format string, args ...any) {
-	writeJSON(w, http.StatusNotFound, map[string]string{"message": fmt.Sprintf(format, args...)})
 }

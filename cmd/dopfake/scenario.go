@@ -3,7 +3,6 @@ package main
 import (
 	"time"
 
-	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/fakedocker"
 )
 
@@ -26,7 +25,7 @@ const (
 	hostPageCache = 3 * gib
 )
 
-// Worker lifecycle timing.
+// Timing of Lifecycle containers.
 const (
 	workerRunFor  = 20 * time.Second
 	workerDownFor = 5 * time.Second
@@ -58,8 +57,8 @@ type spec struct {
 	// HealthFlips makes the health status change periodically.
 	HealthFlips bool
 
-	// ImageKey is the key of the image the container runs, if that is not
-	// the one its reference Image points at any more.
+	// ImageKey is the key of the image the container runs; "" means the one
+	// tagged Image.
 	ImageKey      string
 	Env           []string
 	Ports         []fakedocker.Port
@@ -89,9 +88,7 @@ type spec struct {
 
 	// Procs are the container's processes while it runs, init first.
 	Procs []procSpec
-	// Cmd is the command as configured, for images whose entrypoint script
-	// or changed process title makes it differ from init's; nil means it is
-	// that of the first process.
+	// Cmd is the configured command; nil means that of the first process.
 	Cmd []string
 	// NestProcs puts all processes but init in a child cgroup.
 	NestProcs bool
@@ -189,14 +186,6 @@ func tcp(port int, hostIP string, hostPort int) fakedocker.Port {
 	return fakedocker.Port{ContainerPort: port, Proto: "tcp", HostIP: hostIP, HostPort: hostPort}
 }
 
-func compose(project, service, index string) map[string]string {
-	return map[string]string{
-		docker.LabelProject: project,
-		docker.LabelService: service,
-		docker.LabelNumber:  index,
-	}
-}
-
 // scenario is the simulated host's container set.
 var scenario = []spec{
 	{
@@ -247,7 +236,7 @@ var scenario = []spec{
 	},
 	{
 		Name: "shop-db-1", Image: "postgres:16", Project: "shop", Service: "db", Index: "1",
-		State: "running", Health: "healthy", Up: 2*24*time.Hour + 5*time.Hour,
+		State: "running", Health: "healthy", Up: 2*day + 5*time.Hour,
 		CPU: 0.85, CPUSwing: 0.25, SysShare: 0.3,
 		Mem: 0.9 * 1.5 * gib, MemSwing: 15 * mib, MemFile: 90 * mib, MemLimit: 1.5 * gib,
 		MemMaxEvents: 41, OOMKills: 2, NestProcs: true,
@@ -287,7 +276,7 @@ var scenario = []spec{
 	},
 	{
 		Name: "shop-cache-1", Image: "redis:7", Project: "shop", Service: "cache", Index: "1",
-		State: "running", Up: 2*24*time.Hour + 5*time.Hour,
+		State: "running", Up: 2*day + 5*time.Hour,
 		CPU: 0.03, CPUSwing: 0.01, SysShare: 0.4,
 		Mem: 48 * mib, MemSwing: 2 * mib, MemFile: 4 * mib,
 		Pids: 6, WriteBps: 3 * kib, RxBps: 120 * kib, TxBps: 380 * kib,
@@ -304,7 +293,7 @@ var scenario = []spec{
 	{
 		Name: "monitoring-prometheus-1", Image: "prom/prometheus:v2.53.0",
 		Project: "monitoring", Service: "prometheus", Index: "1",
-		State: "running", Up: 9*24*time.Hour + 2*time.Hour,
+		State: "running", Up: 9*day + 2*time.Hour,
 		CPU: 0.12, CPUSwing: 0.05, SysShare: 0.1,
 		Mem: 620 * mib, MemSwing: 30 * mib, MemFile: 300 * mib,
 		Pids: 14, ReadBps: 50 * kib, WriteBps: 600 * kib, RxBps: 200 * kib, TxBps: 40 * kib,
@@ -322,7 +311,7 @@ var scenario = []spec{
 	{
 		Name: "monitoring-grafana-1", Image: "grafana/grafana:11.1.0",
 		Project: "monitoring", Service: "grafana", Index: "1",
-		State: "running", Up: 9*24*time.Hour + 2*time.Hour,
+		State: "running", Up: 9*day + 2*time.Hour,
 		CPU: 0.02, CPUSwing: 0.01, SysShare: 0.2,
 		Mem: 140 * mib, MemSwing: 10 * mib, MemFile: 30 * mib, MemLimit: 512 * mib,
 		Pids: 19, ReadBps: 1 * kib, WriteBps: 4 * kib, RxBps: 15 * kib, TxBps: 60 * kib,
@@ -338,7 +327,7 @@ var scenario = []spec{
 	{
 		Name: "monitoring-node-exporter-1", Image: "prom/node-exporter:v1.8.1",
 		Project: "monitoring", Service: "node-exporter", Index: "1",
-		State: "running", Up: 9*24*time.Hour + 2*time.Hour, NetworkMode: "host",
+		State: "running", Up: 9*day + 2*time.Hour, NetworkMode: "host",
 		CPU: 0.01, CPUSwing: 0.005, SysShare: 0.5,
 		Mem: 18 * mib, MemSwing: 1 * mib, MemFile: 2 * mib,
 		Pids: 7, RxBps: 1.5 * mib, TxBps: 2.5 * mib,
@@ -361,7 +350,7 @@ var scenario = []spec{
 	},
 	{
 		Name: "registry", Image: "registry:2",
-		State: "running", Up: 12*24*time.Hour + 3*time.Hour, Cgroupfs: true,
+		State: "running", Up: 12*day + 3*time.Hour, Cgroupfs: true,
 		CPU: 0.001, SysShare: 0.3,
 		Mem: 12 * mib, MemFile: 1 * mib,
 		Pids: 8, RxBps: 100, TxBps: 100,

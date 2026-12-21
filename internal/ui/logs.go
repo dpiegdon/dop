@@ -96,9 +96,9 @@ func newGroupLogs(group string, containerIDs []string) screen {
 	return s
 }
 
+// add makes a container a member without opening its stream.
 func (s *logs) add(id string) *logMember {
-	hue := table.Hue + table.Style(len(s.members)%table.NumHues)
-	c := &logMember{id: id, name: table.ShortID(id), style: hue}
+	c := &logMember{id: id, name: table.ShortID(id), style: table.Hue + table.Style(len(s.members)%table.NumHues)}
 	s.members = append(s.members, c)
 	return c
 }
@@ -411,7 +411,7 @@ func (s *logs) title(*Model) string {
 	return fmt.Sprintf("dop  %s  %s  %s", s.subject(), state, count)
 }
 
-// subject says in the title whose logs are shown.
+// subject says whose logs are shown.
 func (s *logs) subject() string {
 	if !s.prefixed() {
 		return s.members[0].name + "  logs"

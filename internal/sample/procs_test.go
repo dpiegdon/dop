@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,7 +16,7 @@ const procsRel = "docker/" + id1
 
 var procsTarget = Target{ID: id1}
 
-// fakeProc describes the counters in a fake /proc/PID/stat.
+// fakeProc holds the variable fields of a fake /proc/PID/stat.
 type fakeProc struct {
 	comm         string
 	utime, stime uint64
@@ -69,17 +69,13 @@ func oneProc(t *testing.T, s *Sampler, now time.Time) Process {
 	return ps[0]
 }
 
-func pidsOf(ps []Process) []int {
-	out := []int{}
-	for _, p := range ps {
-		out = append(out, p.Pid)
-	}
-	return out
-}
-
 func wantPids(t *testing.T, ps []Process, want ...int) {
 	t.Helper()
-	if got := pidsOf(ps); !reflect.DeepEqual(got, append([]int{}, want...)) {
+	var got []int
+	for _, p := range ps {
+		got = append(got, p.Pid)
+	}
+	if !slices.Equal(got, want) {
 		t.Errorf("pids = %v, want %v", got, want)
 	}
 }
@@ -214,7 +210,7 @@ func TestProcessIOAvailability(t *testing.T) {
 	s := f.sampler()
 	f.pids(procsRel, 100)
 	f.stat(100, fakeProc{})
-	at := func(sec int, ok bool, read, write float64) {
+	check := func(sec int, ok bool, read, write float64) {
 		t.Helper()
 		p := oneProc(t, s, t0.Add(time.Duration(sec)*time.Second))
 		if p.IOOK != ok {
@@ -222,18 +218,18 @@ func TestProcessIOAvailability(t *testing.T) {
 		}
 		checkRates(t, p, sec > 0, 0, read, write)
 	}
-	at(0, false, 0, 0)
+	check(0, false, 0, 0)
 	// Becoming readable must not count the whole history as one interval.
 	f.io(100, 1<<30, 1<<30)
-	at(1, true, 0, 0)
+	check(1, true, 0, 0)
 	f.io(100, 1<<30+100, 1<<30+200)
-	at(2, true, 100, 200)
+	check(2, true, 100, 200)
 	if err := os.Remove(filepath.Join(f.proc, "100", "io")); err != nil {
 		t.Fatal(err)
 	}
-	at(3, false, 0, 0)
+	check(3, false, 0, 0)
 	f.procFile(100, "io", "garbage\nread_bytes: x\n")
-	at(4, false, 0, 0)
+	check(4, false, 0, 0)
 }
 
 func TestProcessRecycledPid(t *testing.T) {
@@ -269,21 +265,20 @@ func TestProcessesSwitchContainer(t *testing.T) {
 func TestProcessesQuickResample(t *testing.T) {
 	f := newFakeTree(t)
 	s := f.sampler()
-	ms := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Millisecond) }
 	f.pids(procsRel, 100)
 	f.stat(100, fakeProc{utime: 0})
 	f.io(100, 0, 0)
 	oneProc(t, s, t0)
-	checkRates(t, oneProc(t, s, ms(99)), false, 0, 0, 0)
+	checkRates(t, oneProc(t, s, at(99)), false, 0, 0, 0)
 
 	f.stat(100, fakeProc{utime: 50})
 	f.io(100, 1000, 2000)
-	checkRates(t, oneProc(t, s, ms(1000)), true, 50, 1000, 2000)
+	checkRates(t, oneProc(t, s, at(1000)), true, 50, 1000, 2000)
 
 	// Fresh absolute values, old rates; also when time goes backwards.
 	f.stat(100, fakeProc{comm: "renamed", utime: 80})
 	f.io(100, 5000, 5000)
-	for _, now := range []time.Time{ms(1000), ms(1099), ms(500)} {
+	for _, now := range []time.Time{at(1000), at(1099), at(500)} {
 		p := oneProc(t, s, now)
 		checkRates(t, p, true, 50, 1000, 2000)
 		if p.Comm != "renamed" {
@@ -294,18 +289,18 @@ func TestProcessesQuickResample(t *testing.T) {
 	// A process that first shows up in a quick call gets its own baseline.
 	f.pids(procsRel, 100, 200)
 	f.stat(200, fakeProc{utime: 100})
-	ps := listProcs(t, s, ms(1050), procsTarget)
+	ps := listProcs(t, s, at(1050), procsTarget)
 	wantPids(t, ps, 100, 200)
 	checkRates(t, ps[0], true, 50, 1000, 2000)
 	checkRates(t, ps[1], false, 0, 0, 0)
 
 	// Exactly 100ms after the baseline: 30 ticks in 0.1s.
-	ps = listProcs(t, s, ms(1100), procsTarget)
+	ps = listProcs(t, s, at(1100), procsTarget)
 	checkRates(t, ps[0], true, 300, 40000, 30000)
 	checkRates(t, ps[1], false, 0, 0, 0)
 
 	f.stat(200, fakeProc{utime: 110})
-	ps = listProcs(t, s, ms(1250), procsTarget)
+	ps = listProcs(t, s, at(1250), procsTarget)
 	checkRates(t, ps[1], true, 50, 0, 0) // 10 ticks in 200ms
 }
 

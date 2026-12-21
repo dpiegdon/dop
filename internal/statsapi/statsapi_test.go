@@ -5,6 +5,7 @@ import (
 	"net"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -347,7 +348,7 @@ func TestProcessesColumns(t *testing.T) {
 
 	all := []string{"PID", "PPID", "UID", "STAT", "NLWP", "RSS", "COMMAND"}
 	for i, missing := range all {
-		titles := append(append([]string{}, all[:i]...), all[i+1:]...)
+		titles := slices.Concat(all[:i], all[i+1:])
 		d.SetTop("a", titles, [][]string{{"1", "1", "1", "1", "1", "1"}})
 		if got, ok := s.Processes(t0, sample.Target{ID: "a"}); ok {
 			t.Errorf("without %s: got %+v, want not ok", missing, got)

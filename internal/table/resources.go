@@ -328,14 +328,10 @@ func group(items []resource, collapsed map[string]bool) []ResourceRow {
 
 	var rows []ResourceRow
 	for _, key := range keys {
-		marker := "▼ "
-		if collapsed[key] {
-			marker = "▶ "
-		}
 		rows = append(rows, ResourceRow{
 			Key:   "g:" + key,
 			Group: key,
-			Cells: cleanCells([]Cell{Styled(marker+GroupName(key), Bold)}),
+			Cells: cleanCells([]Cell{Styled(foldMarker(collapsed[key])+GroupName(key), Bold)}),
 		})
 		if collapsed[key] {
 			continue
@@ -390,8 +386,8 @@ func more(n int) string {
 	return fmt.Sprintf(" +%d", n-1)
 }
 
-// age formats the time since t. Reproducible builds commonly carry the Unix
-// epoch as their creation time, which says nothing and is left out.
+// age formats the time since t, or returns "" for the Unix epoch, the
+// creation time of many reproducible builds, and anything earlier.
 func age(now, t time.Time) string {
 	if t.Unix() <= 0 {
 		return ""

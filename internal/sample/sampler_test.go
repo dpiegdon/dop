@@ -17,6 +17,9 @@ const (
 
 var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
+// at is the time ms milliseconds after t0.
+func at(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) }
+
 // fakeTree is a fake cgroup root and proc root under a temp dir.
 type fakeTree struct {
 	t      *testing.T
@@ -121,22 +124,20 @@ func sampleOne(t *testing.T, s *Sampler, now time.Time, tg Target) Metrics {
 
 func TestResolveLayouts(t *testing.T) {
 	tests := []struct {
-		name    string
-		procCg  string // "" means no /proc/PID/cgroup file
-		pid     int
-		cgDir   string
-		wantOK  bool
-		wantDir string
+		name   string
+		procCg string // "" means no /proc/PID/cgroup file
+		pid    int
+		cgDir  string // "" means none is to be found
 	}{
-		{"systemd", "/system.slice/docker-" + id1 + ".scope", 100, "system.slice/docker-" + id1 + ".scope", true, "system.slice/docker-" + id1 + ".scope"},
-		{"cgroupfs", "/docker/" + id1, 100, "docker/" + id1, true, "docker/" + id1},
-		{"systemd sub-cgroup", "/system.slice/docker-" + id1 + ".scope/init", 100, "system.slice/docker-" + id1 + ".scope", true, "system.slice/docker-" + id1 + ".scope"},
-		{"cgroupfs nested sub-cgroup", "/docker/" + id1 + "/a/b", 100, "docker/" + id1, true, "docker/" + id1},
-		{"probe systemd, pid 0", "", 0, "system.slice/docker-" + id1 + ".scope", true, "system.slice/docker-" + id1 + ".scope"},
-		{"probe cgroupfs, no proc file", "", 100, "docker/" + id1, true, "docker/" + id1},
-		{"proc points at missing dir, probe", "/elsewhere/" + id1, 100, "docker/" + id1, true, "docker/" + id1},
-		{"root cgroup ignored", "/", 100, "", false, ""},
-		{"nothing", "", 100, "", false, ""},
+		{"systemd", "/system.slice/docker-" + id1 + ".scope", 100, "system.slice/docker-" + id1 + ".scope"},
+		{"cgroupfs", "/docker/" + id1, 100, "docker/" + id1},
+		{"systemd sub-cgroup", "/system.slice/docker-" + id1 + ".scope/init", 100, "system.slice/docker-" + id1 + ".scope"},
+		{"cgroupfs nested sub-cgroup", "/docker/" + id1 + "/a/b", 100, "docker/" + id1},
+		{"probe systemd, pid 0", "", 0, "system.slice/docker-" + id1 + ".scope"},
+		{"probe cgroupfs, no proc file", "", 100, "docker/" + id1},
+		{"proc points at missing dir, probe", "/elsewhere/" + id1, 100, "docker/" + id1},
+		{"root cgroup ignored", "/", 100, ""},
+		{"nothing", "", 100, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -151,10 +152,10 @@ func TestResolveLayouts(t *testing.T) {
 			}
 			s := f.sampler()
 			m := sampleOne(t, s, t0, Target{ID: id1, Pid: tc.pid, HostNet: true})
-			if m.OK != tc.wantOK {
-				t.Fatalf("OK = %v, want %v", m.OK, tc.wantOK)
+			if want := tc.cgDir != ""; m.OK != want {
+				t.Fatalf("OK = %v, want %v", m.OK, want)
 			}
-			if !tc.wantOK {
+			if !m.OK {
 				if m != (Metrics{}) {
 					t.Errorf("not OK but fields set: %+v", m)
 				}
@@ -163,8 +164,8 @@ func TestResolveLayouts(t *testing.T) {
 			if m.Pids != 42 {
 				t.Errorf("Pids = %d, want 42 (wrong cgroup?)", m.Pids)
 			}
-			if got := s.containers[id1].dir; got != f.cg(tc.wantDir) {
-				t.Errorf("dir = %s, want %s", got, f.cg(tc.wantDir))
+			if got := s.containers[id1].dir; got != f.cg(tc.cgDir) {
+				t.Errorf("dir = %s, want %s", got, f.cg(tc.cgDir))
 			}
 		})
 	}

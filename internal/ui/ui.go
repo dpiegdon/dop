@@ -8,6 +8,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -20,8 +21,7 @@ import (
 // SnapshotMsg delivers fresh data to the model.
 type SnapshotMsg table.Snapshot
 
-// Deps are the model's ways to reach outside of itself. Nil functions are
-// treated as doing nothing.
+// Deps are the model's connections to the outside. Any of them may be nil.
 type Deps struct {
 	// SetFocus names the container whose processes snapshots should
 	// carry, or "" for none.
@@ -40,13 +40,12 @@ type Deps struct {
 
 // screen is one full-screen view.
 type screen interface {
-	// refresh recomputes the screen after new data, a resize or a change
-	// of its own settings.
+	// refresh recomputes the screen from the model and its own settings.
 	refresh(m *Model)
 	// key handles one key press and says whether it used it.
 	key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd)
-	// capturing reports that the screen is taking text input, so that no
-	// key may be interpreted as a global command.
+	// capturing reports that the screen is taking text input: no key is a
+	// global command then.
 	capturing() bool
 	// title is the first line of the screen, header the column titles
 	// ("" for none), help the key hints in the last line.
@@ -70,8 +69,8 @@ type deselecter interface {
 	deselect(m *Model)
 }
 
-// sorted is implemented by screens whose rows are ordered by one of their
-// columns, so that the header can mark it.
+// sorted is implemented by screens whose rows are ordered by a column, which
+// the header marks.
 type sorted interface {
 	// sortColumn returns the screen's fitted columns, the title of the
 	// one rows are ordered by, and "↑" or "↓" for the direction.
@@ -215,9 +214,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.observe()
 		m.top().refresh(m)
 	case tea.KeyMsg:
-		// Keys typed or pasted quickly arrive as one message holding
-		// several runes; handle them one by one, since an earlier one
-		// may change what a later one means (such as "/" before text).
+		// Keys typed or pasted quickly arrive as one message. An earlier
+		// one may change what a later one means, such as "/" before text.
 		if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 && !msg.Alt {
 			for _, r := range msg.Runes {
 				if cmd := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}); cmd != nil {
@@ -284,9 +282,7 @@ func (m *Model) eventLines() int {
 	return n
 }
 
-// bodyHeight is the number of lines a screen's body gets: everything but
-// the title, column header, footer, and the error line and event pane when
-// they are shown.
+// bodyHeight is the number of lines left for a screen's body.
 func (m *Model) bodyHeight() int {
 	h := m.height - 2 - m.eventLines()
 	if m.top().header(m) != "" {
@@ -318,7 +314,7 @@ func (m Model) View() string {
 	}
 	body := m.bodyHeight()
 	lines := top.lines(&m, body)
-	for i := 0; i < body; i++ {
+	for i := range body {
 		if i < len(lines) {
 			b.WriteString(lines[i])
 		}
@@ -335,7 +331,7 @@ func (m Model) View() string {
 // titleLine renders a screen's title, setting the current view's tab apart.
 func (m *Model) titleLine(title string) string {
 	title = m.fit(title)
-	tab := m.tab(m.current, true)
+	tab := tabName(m.current, true)
 	before, after, found := strings.Cut(title, tab)
 	if !found {
 		return title
@@ -343,13 +339,22 @@ func (m *Model) titleLine(title string) string {
 	return before + styleActive.Render(tab) + after
 }
 
-// tab names a top-level list as it appears in titles. The current one is
-// bracketed, so that it also stands out without colour.
-func (m *Model) tab(v view, current bool) string {
+// tabName names a top-level list as it appears in titles. The current one is
+// bracketed, to stand out without colour too.
+func tabName(v view, current bool) string {
 	if current {
 		return fmt.Sprintf("[%d %s]", v+1, viewNames[v])
 	}
 	return fmt.Sprintf("%d %s", v+1, viewNames[v])
+}
+
+// tabs names the top-level lists, for titles.
+func (m *Model) tabs() string {
+	parts := make([]string, numViews)
+	for v := range numViews {
+		parts[v] = tabName(v, v == m.current)
+	}
+	return strings.Join(parts, " ")
 }
 
 // sortedHeader renders column titles with the sort column set apart by
@@ -378,9 +383,8 @@ func (m *Model) sortedHeader(cols []table.Col, title, arrow string) string {
 	return b.String()
 }
 
-// hints renders the key hints of the last line: items are separated by two
-// spaces, and each starts with its key, which is set apart from the dimmed
-// description.
+// hints renders the key hints of the last line with dimmed descriptions.
+// Items are separated by two spaces, and each starts with its key.
 func (m *Model) hints(line string) string {
 	items := strings.Split(m.fit(line), "  ")
 	for i, item := range items {
@@ -396,8 +400,8 @@ func (m *Model) hints(line string) string {
 // fit cuts or pads a plain line to the screen width.
 func (m *Model) fit(s string) string { return table.Pad(s, m.width, false) }
 
-// row renders one table row; the selected one is drawn in a single style,
-// since colours inside a reversed line are unreadable on many terminals.
+// row renders one table row. The selected one is drawn in a single style:
+// colours inside a reversed line are unreadable on many terminals.
 func (m *Model) row(cols []table.Col, cells []table.Cell, base table.Style, selected bool) string {
 	if selected {
 		return styleSelected.Render(m.fit(table.Line(cols, cells, table.Plain, nil)))
@@ -405,19 +409,8 @@ func (m *Model) row(cols []table.Col, cells []table.Cell, base table.Style, sele
 	return table.Line(cols, cells, base, styled)
 }
 
-// tabs names the top-level lists, for titles.
-func (m *Model) tabs() string {
-	parts := make([]string, numViews)
-	for v := range numViews {
-		parts[v] = m.tab(v, v == m.current)
-	}
-	return strings.Join(parts, " ")
-}
-
 // list is the cursor of a scrolling list. It starts out hidden, with no row
-// selected: moving down shows it on the first row, moving up from the first
-// row hides it again. While shown it follows a row by key, so it stays on the
-// same item while rows are re-sorted underneath it.
+// selected. While shown it follows its row by key when rows are re-sorted.
 type list struct {
 	shown  bool
 	key    string
@@ -429,16 +422,9 @@ type list struct {
 // sync adopts the new row keys and keeps the cursor visible in height lines.
 func (l *list) sync(keys []string, height int) {
 	l.keys = keys
-	found := false
-	if l.key != "" {
-		for i, k := range keys {
-			if k == l.key {
-				l.cursor, found = i, true
-				break
-			}
-		}
-	}
-	if !found {
+	if i := slices.Index(keys, l.key); i >= 0 {
+		l.cursor = i
+	} else {
 		// The row under the cursor is gone; stay at the same position.
 		l.cursor = min(l.cursor, max(len(keys)-1, 0))
 		if len(keys) > 0 && l.shown {
@@ -526,7 +512,8 @@ type filter struct {
 	typing bool
 }
 
-// key handles a key press while typing, and "/" and esc otherwise.
+// key handles a key press and says whether it used it: all while typing, "/"
+// and esc otherwise.
 func (f *filter) key(msg tea.KeyMsg) bool {
 	if !f.typing {
 		switch {

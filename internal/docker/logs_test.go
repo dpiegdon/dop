@@ -3,9 +3,7 @@ package docker_test
 import (
 	"context"
 	"encoding/binary"
-	"io"
-	"net/http"
-	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,16 +31,9 @@ func logText(l docker.LogLine) string {
 // readLog returns what Logs makes of a log response with the given body.
 func readLog(t *testing.T, tty bool, body string) ([]string, error) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, body)
-	}))
-	defer srv.Close()
-	c, err := docker.NewClient("tcp://" + srv.Listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := rawClient(t, map[string]string{"/containers/x/logs": body})
 	var got []string
-	err = c.Logs(context.Background(), "x", docker.LogOptions{Tail: 10, TTY: tty}, func(l docker.LogLine) { got = append(got, logText(l)) })
+	err := c.Logs(context.Background(), "x", docker.LogOptions{Tail: 10, TTY: tty}, func(l docker.LogLine) { got = append(got, logText(l)) })
 	return got, err
 }
 
@@ -70,7 +61,7 @@ func TestLogParsing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !equal(got, tt.want) {
+			if !slices.Equal(got, tt.want) {
 				t.Errorf("got %.200q, want %.200q", got, tt.want)
 			}
 		})
@@ -114,7 +105,7 @@ func (r *logRecorder) wait(t *testing.T, want ...string) {
 	waitFor(t, "log lines "+strings.Join(want, ","), func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return equal(r.lines, want)
+		return slices.Equal(r.lines, want)
 	})
 }
 
@@ -218,16 +209,9 @@ func TestLogTimestamps(t *testing.T) {
 }
 
 func TestLogTimestampsUnparsable(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, "yesterday a\n\n2026-01-10T12:00:00Z b\n")
-	}))
-	defer srv.Close()
-	c, err := docker.NewClient("tcp://" + srv.Listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := rawClient(t, map[string]string{"/containers/x/logs": "yesterday a\n\n2026-01-10T12:00:00Z b\n"})
 	var got []docker.LogLine
-	err = c.Logs(context.Background(), "x", docker.LogOptions{TTY: true, Timestamps: true}, func(l docker.LogLine) { got = append(got, l) })
+	err := c.Logs(context.Background(), "x", docker.LogOptions{TTY: true, Timestamps: true}, func(l docker.LogLine) { got = append(got, l) })
 	if err != nil || len(got) != 3 {
 		t.Fatalf("lines %+v, error %v", got, err)
 	}

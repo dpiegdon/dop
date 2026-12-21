@@ -17,8 +17,8 @@ import (
 
 var created = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
-// startStore runs a store with a short relist delay and waits for its first
-// sync.
+// startStore runs a store with the given relist delay and waits for its first
+// sync. It adds an exited container named "sentinel".
 func startStore(t *testing.T, d *fakedocker.Daemon, c *docker.Client, delay time.Duration) (*docker.Store, context.Context) {
 	t.Helper()
 	d.Set(fakedocker.Container{ID: "sentinel", Name: "sentinel", State: "exited"}, "")
@@ -44,7 +44,7 @@ func rawClient(t *testing.T, answers map[string]string) *docker.Client {
 		fmt.Fprint(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	c, err := docker.NewClient("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	c, err := docker.NewClient("tcp://" + srv.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}

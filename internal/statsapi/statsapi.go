@@ -6,6 +6,7 @@ package statsapi
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -33,7 +34,7 @@ const (
 type Source struct {
 	client     *docker.Client
 	timeout    time.Duration
-	containers map[string]*containerState
+	containers map[string]*containerState // by container ID
 
 	info       docker.Info // zero until the first success
 	infoOK     bool
@@ -45,9 +46,9 @@ type Source struct {
 type containerState struct {
 	pid int
 
-	hasBase bool
-	baseAt  time.Time // the now of the Sample call that took base
-	base    docker.Stats
+	hasBase  bool
+	baseTime time.Time // the now of the Sample call that took base
+	base     docker.Stats
 
 	last         rates
 	lastHasRates bool
@@ -93,11 +94,10 @@ func (s *Source) Sample(now time.Time, targets []sample.Target) (sample.Host, ma
 	for i, t := range targets {
 		out[t.ID] = s.metrics(now, t, readings[i])
 	}
-	for id := range s.containers {
-		if _, ok := out[id]; !ok {
-			delete(s.containers, id)
-		}
-	}
+	maps.DeleteFunc(s.containers, func(id string, _ *containerState) bool {
+		_, ok := out[id]
+		return !ok
+	})
 	return host, out
 }
 
@@ -142,13 +142,9 @@ func empty(r *docker.Stats) bool {
 // metrics turns a reading, nil if there is none, into t's metrics.
 func (s *Source) metrics(now time.Time, t sample.Target, r *docker.Stats) sample.Metrics {
 	st := s.containers[t.ID]
-	if st == nil {
-		st = &containerState{}
+	if st == nil || st.pid != t.Pid {
+		st = &containerState{pid: t.Pid}
 		s.containers[t.ID] = st
-	}
-	if st.pid != t.Pid {
-		// The container was restarted, so its counters started over.
-		*st = containerState{pid: t.Pid}
 	}
 	if r == nil {
 		return sample.Metrics{}
@@ -165,38 +161,38 @@ func (s *Source) metrics(now time.Time, t sample.Target, r *docker.Stats) sample
 		PidsLimit: r.PidsLimit,
 		NetOK:     r.NetOK,
 	}
-	// Without a limit Docker reports the host's memory. If the latter is
-	// unknown the two cannot be told apart, and no limit is shown.
+	// Without a limit Docker reports the host's memory. While that is
+	// unknown, no limit is shown.
 	if r.MemLimit < s.info.MemTotal {
 		m.MemLimit = r.MemLimit
 	}
 
-	rt, hasRates := st.update(now, r)
-	m.HasRates = hasRates
-	m.CPUPercent = rt.cpu
-	m.Throttled = rt.throttled
-	m.DiskRead = rt.diskRead
-	m.DiskWrite = rt.diskWrite
+	st.update(now, r)
+	m.HasRates = st.lastHasRates
+	m.CPUPercent = st.last.cpu
+	m.Throttled = st.last.throttled
+	m.DiskRead = st.last.diskRead
+	m.DiskWrite = st.last.diskWrite
 	if m.NetOK {
-		m.NetRx = rt.netRx
-		m.NetTx = rt.netTx
+		m.NetRx = st.last.netRx
+		m.NetTx = st.last.netTx
 	}
 	return m
 }
 
 // update computes rates from the baseline to cur and makes cur the new
-// baseline, unless cur is too close to the baseline.
-func (st *containerState) update(now time.Time, cur *docker.Stats) (rates, bool) {
+// baseline, unless cur is too close to the baseline. Elapsed time is by the
+// daemon's clock if both readings have it.
+func (st *containerState) update(now time.Time, cur *docker.Stats) {
 	var r rates
-	hasRates := st.hasBase
-	if hasRates {
+	if st.hasBase {
 		b := &st.base
-		elapsed := now.Sub(st.baseAt)
+		elapsed := now.Sub(st.baseTime)
 		if !b.Read.IsZero() && !cur.Read.IsZero() {
 			elapsed = cur.Read.Sub(b.Read)
 		}
 		if elapsed < minInterval {
-			return st.last, st.lastHasRates
+			return
 		}
 		secs := elapsed.Seconds()
 		r.cpu = float64(delta(b.CPUUsage, cur.CPUUsage)) / (secs * 1e9) * 100
@@ -208,15 +204,14 @@ func (st *containerState) update(now time.Time, cur *docker.Stats) (rates, bool)
 			r.netTx = float64(delta(b.NetTx, cur.NetTx)) / secs
 		}
 	}
-	st.hasBase = true
-	st.baseAt = now
-	st.base = *cur
 	st.last = r
-	st.lastHasRates = hasRates
-	return r, hasRates
+	st.lastHasRates = st.hasBase
+	st.hasBase = true
+	st.baseTime = now
+	st.base = *cur
 }
 
-// delta returns the increase of a counter, 0 if it went backwards.
+// delta is the increase of a counter, or 0 if it went backwards.
 func delta(from, to uint64) uint64 {
 	if to < from {
 		return 0

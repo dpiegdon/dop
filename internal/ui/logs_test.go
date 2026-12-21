@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/table"
@@ -40,7 +39,7 @@ type logCall struct {
 func newLogRun(t *testing.T, width, height int) *logRun {
 	t.Helper()
 	r := &logRun{t: t, msgs: make(chan tea.Msg, 100)}
-	started := func(ctx context.Context, id string, opts docker.LogOptions, emit func(docker.LogLine)) error {
+	fetch := func(ctx context.Context, id string, opts docker.LogOptions, emit func(docker.LogLine)) error {
 		c := logCall{ctx, id, opts, make(chan docker.LogLine), make(chan error, 1)}
 		r.msgs <- c
 		for {
@@ -56,7 +55,7 @@ func newLogRun(t *testing.T, width, height int) *logRun {
 	}
 	snap := snapshot(60, 30)
 	snap.Entries[2].C.TTY = true // solo
-	r.m = New(table.Options{Flat: true}, Deps{Logs: started})
+	r.m = New(table.Options{Flat: true}, Deps{Logs: fetch})
 	r.send(tea.WindowSizeMsg{Width: width, Height: height}, snap)
 	return r
 }
@@ -378,11 +377,7 @@ func TestLogsWidth(t *testing.T) {
 	r.emit(docker.LogLine{Text: strings.Repeat("long ", 30)}, docker.LogLine{Text: strings.Repeat("界", 40), Stderr: true},
 		docker.LogLine{Text: "\ta\x1b[31m" + strings.Repeat("\t", 20)})
 	r.press("up")
-	for i, line := range strings.Split(r.m.View(), "\n") {
-		if n := runewidth.StringWidth(stripANSI(line)); n > 30 {
-			t.Errorf("line %d is %d cells wide", i, n)
-		}
-	}
+	wantWidth(t, "log", r.m, 30)
 }
 
 var logEpoch = time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
@@ -465,7 +460,7 @@ func (r *logRun) callIDs() string {
 	for _, c := range r.calls {
 		ids = append(ids, c.id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return strings.Join(ids, ",")
 }
 
@@ -663,13 +658,9 @@ func TestGroupLogsWidth(t *testing.T) {
 		r.use("shop-界").emit(at(2, strings.Repeat("界", 40)))
 		r.finish(errors.New(strings.Repeat("bad ", 30)))
 		r.use(long).finish(nil)
-		for _, k := range []string{"up", "up"} {
-			r.press(k)
-			for i, line := range strings.Split(r.m.View(), "\n") {
-				if n := runewidth.StringWidth(stripANSI(line)); n > width {
-					t.Errorf("width %d: line %d is %d cells wide", width, i, n)
-				}
-			}
+		for range 2 {
+			r.press("up")
+			wantWidth(t, "group log", r.m, width)
 		}
 		if width == 60 {
 			wantView(t, r.m, long[:23]+"… | short", "shop-界"+strings.Repeat(" ", 17)+" | 界")

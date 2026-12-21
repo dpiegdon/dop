@@ -64,22 +64,12 @@ func TestWriteProcs(t *testing.T) {
 			"dop 12:30:00 web 0 processes", "error: connection lost", "process list not available", "", "",
 		}},
 	} {
-		var out strings.Builder
-		if err := WriteProcs(&out, tt.snap, tt.opts); err != nil {
-			t.Fatal(err)
-		}
-		lines := strings.Split(out.String(), "\n")
-		if len(lines) != len(tt.want) {
-			t.Errorf("%s: got %d lines, want %d:\n%s", tt.name, len(lines), len(tt.want), out.String())
-			continue
-		}
-		for i := range tt.want {
-			if got := strings.Join(strings.Fields(lines[i]), " "); got != tt.want[i] {
-				t.Errorf("%s: line %d:\ngot  %q\nwant %q", tt.name, i, got, tt.want[i])
+		t.Run(tt.name, func(t *testing.T) {
+			var out strings.Builder
+			if err := WriteProcs(&out, tt.snap, tt.opts); err != nil {
+				t.Fatal(err)
 			}
-			if strings.HasSuffix(lines[i], " ") {
-				t.Errorf("%s: line %d has trailing spaces", tt.name, i)
-			}
-		}
+			checkLines(t, out.String(), tt.want)
+		})
 	}
 }

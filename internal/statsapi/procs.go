@@ -1,9 +1,10 @@
 package statsapi
 
 import (
+	"cmp"
 	"context"
 	"path"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,7 +61,7 @@ func (s *Source) Processes(now time.Time, t sample.Target) ([]sample.Process, bo
 		p.Comm, p.Cmdline = splitCommand(row[command])
 		procs = append(procs, p)
 	}
-	sort.Slice(procs, func(i, j int) bool { return procs[i].Pid < procs[j].Pid })
+	slices.SortFunc(procs, func(a, b sample.Process) int { return cmp.Compare(a.Pid, b.Pid) })
 	return procs, true
 }
 

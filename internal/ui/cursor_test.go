@@ -17,13 +17,6 @@ func openContainers(height int) Model {
 	return send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: height}, snapshot(60, 30))
 }
 
-func press(m Model, keys ...string) Model {
-	for _, k := range keys {
-		m = send(m, key(k))
-	}
-	return m
-}
-
 func wantHidden(t *testing.T, when string, l *list) {
 	t.Helper()
 	if l.shown || l.key != "" || l.index() != -1 || l.offset != 0 {

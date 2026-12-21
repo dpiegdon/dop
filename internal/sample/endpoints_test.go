@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 const mac0, mac1 = "02:42:ac:12:00:02", "02:42:ac:13:00:02"
@@ -14,8 +13,6 @@ const mac0, mac1 = "02:42:ac:12:00:02", "02:42:ac:13:00:02"
 func (f *fakeTree) address(pid int, iface, mac string) {
 	f.procFile(pid, "root/sys/class/net/"+iface+"/address", mac+"\n")
 }
-
-func at(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) }
 
 func wantEndpoints(t *testing.T, step string, got, want map[string]IfRate) {
 	t.Helper()

@@ -28,9 +28,10 @@ type vol struct {
 	Created time.Time
 }
 
-// objectID derives a stable 64 digit ID for a scenario object.
-func objectID(kind, name string) string {
-	sum := sha256.Sum256([]byte("dopfake/" + kind + "/" + name))
+// objectID derives a stable 64 digit ID for a scenario object. Names of
+// objects other than containers are prefixed with their kind.
+func objectID(name string) string {
+	sum := sha256.Sum256([]byte("dopfake/" + name))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -70,9 +71,13 @@ func (v *vol) docker() fakedocker.Volume {
 	}
 }
 
+func (i imageSpec) id() string {
+	return "sha256:" + objectID("image/"+i.Key)
+}
+
 func (i imageSpec) docker(now time.Time) fakedocker.Image {
 	return fakedocker.Image{
-		ID:      "sha256:" + objectID("image", i.Key),
+		ID:      i.id(),
 		Tags:    i.Tags,
 		Size:    i.Size,
 		Created: now.Add(-i.Age),
@@ -83,7 +88,7 @@ func (i imageSpec) docker(now time.Time) fakedocker.Image {
 func (s *sim) addResources(now time.Time) {
 	s.d.SetInfo(hostCPUs, hostMemTotal)
 	for _, sp := range networks {
-		n := &network{networkSpec: sp, ID: objectID("network", sp.Name)}
+		n := &network{networkSpec: sp, ID: objectID("network/" + sp.Name)}
 		s.networks = append(s.networks, n)
 		out := fakedocker.Network{
 			ID:       n.ID,
@@ -170,7 +175,7 @@ func (s *sim) emitNetworks(c *container, action string) {
 func (c *container) imageID() string {
 	for _, i := range images {
 		if i.Key == c.ImageKey || c.ImageKey == "" && slices.Contains(i.Tags, c.Image) {
-			return "sha256:" + objectID("image", i.Key)
+			return i.id()
 		}
 	}
 	panic("scenario has no image for " + c.Name)
@@ -181,7 +186,7 @@ func (c *container) imageID() string {
 func (c *container) endpoints() []fakedocker.Endpoint {
 	var eps []fakedocker.Endpoint
 	for _, a := range c.Nets {
-		ep := fakedocker.Endpoint{NetworkID: objectID("network", a.Network), NetworkName: a.Network}
+		ep := fakedocker.Endpoint{NetworkID: objectID("network/" + a.Network), NetworkName: a.Network}
 		if c.Service != "" {
 			ep.Aliases = []string{c.Name, c.Service}
 		}

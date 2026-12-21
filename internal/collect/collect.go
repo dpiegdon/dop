@@ -18,20 +18,35 @@ type Source interface {
 	Processes(now time.Time, t sample.Target) ([]sample.Process, bool)
 }
 
-// Collector produces snapshots from a store and a metrics source.
-type Collector struct {
-	Store  *docker.Store
-	Source Source
-
-	mu       sync.Mutex
-	focus    string
-	netFocus string
-	kick     chan struct{}
+// interfaceSource is a Source that also knows host interface traffic.
+type interfaceSource interface {
+	Interfaces(now time.Time) map[string]sample.IfRate
 }
 
-// New returns a collector.
+// endpointSource is a Source that also knows container traffic per network.
+type endpointSource interface {
+	EndpointRates(now time.Time, targets []sample.EndpointTarget) map[string]sample.IfRate
+}
+
+// fallenSource is a Source that can report having switched to a fallback.
+type fallenSource interface {
+	Fallen() bool
+}
+
+// Collector produces snapshots from a store and a metrics source.
+type Collector struct {
+	store  *docker.Store
+	source Source
+	kick   chan struct{} // asks Run for a snapshot
+
+	mu       sync.Mutex // guards the fields below
+	focus    string     // container ID
+	netFocus string     // network ID
+}
+
+// New returns a Collector for the containers in store and the metrics of source.
 func New(store *docker.Store, source Source) *Collector {
-	return &Collector{Store: store, Source: source, kick: make(chan struct{}, 1)}
+	return &Collector{store: store, source: source, kick: make(chan struct{}, 1)}
 }
 
 // SetFocus names the container whose processes snapshots should include,
@@ -40,7 +55,7 @@ func (c *Collector) SetFocus(id string) {
 	c.mu.Lock()
 	c.focus = id
 	c.mu.Unlock()
-	c.Kick()
+	c.requestSnapshot()
 }
 
 // SetNetworkFocus names the network whose containers' traffic snapshots should
@@ -49,17 +64,18 @@ func (c *Collector) SetNetworkFocus(networkID string) {
 	c.mu.Lock()
 	c.netFocus = networkID
 	c.mu.Unlock()
-	c.Kick()
+	c.requestSnapshot()
 }
 
-// Kick asks Run for a snapshot now rather than at the next tick.
-func (c *Collector) Kick() {
+// requestSnapshot asks Run for a snapshot now rather than at the next tick.
+func (c *Collector) requestSnapshot() {
 	select {
 	case c.kick <- struct{}{}:
 	default:
 	}
 }
 
+// target returns what a Source needs to know about ct.
 func target(ct *docker.Container) sample.Target {
 	return sample.Target{ID: ct.ID, Pid: ct.Pid, HostNet: ct.NetworkMode == "host", CPULimit: ct.CPULimit}
 }
@@ -70,7 +86,7 @@ func (c *Collector) Snapshot(now time.Time) table.Snapshot {
 	focus, netFocus := c.focus, c.netFocus
 	c.mu.Unlock()
 
-	containers := c.Store.Containers()
+	containers := c.store.Containers()
 	targets := make([]sample.Target, 0, len(containers))
 	var focused *docker.Container
 	for _, ct := range containers {
@@ -81,14 +97,14 @@ func (c *Collector) Snapshot(now time.Time) table.Snapshot {
 			}
 		}
 	}
-	host, metrics := c.Source.Sample(now, targets)
-	snap := table.Snapshot{Time: now, Host: host, Err: c.Store.Err(), Entries: make([]table.Entry, len(containers))}
+	host, metrics := c.source.Sample(now, targets)
+	snap := table.Snapshot{Time: now, Host: host, Err: c.store.Err(), Entries: make([]table.Entry, len(containers))}
 	for i, ct := range containers {
 		snap.Entries[i] = table.Entry{C: ct, M: metrics[ct.ID]}
 	}
 	if focused != nil {
 		snap.ProcsFor = focus
-		snap.Procs, snap.ProcsOK = c.Source.Processes(now, target(focused))
+		snap.Procs, snap.ProcsOK = c.source.Processes(now, target(focused))
 	}
 	c.extend(&snap, now)
 	c.endpointRates(&snap, now, netFocus)
@@ -106,7 +122,7 @@ func (c *Collector) Run(ctx context.Context, interval time.Duration, emit func(t
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-		case <-c.Store.Changed:
+		case <-c.store.Changed:
 		case <-c.kick:
 		}
 	}

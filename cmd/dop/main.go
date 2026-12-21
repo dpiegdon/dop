@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -52,13 +53,13 @@ func run() error {
 		return fmt.Errorf("unexpected argument %q", flag.Arg(0))
 	}
 	if *interval < 100*time.Millisecond {
-		return fmt.Errorf("delay must be at least 100ms")
+		return errors.New("delay must be at least 100ms")
 	}
 	if (*jsonOut || *procsOf != "") && !*batchMode {
-		return fmt.Errorf("-json and -c need batch mode (-b)")
+		return errors.New("-json and -c need batch mode (-b)")
 	}
 	if *jsonOut && *procsOf != "" {
-		return fmt.Errorf("-json and -c cannot be combined")
+		return errors.New("-json and -c cannot be combined")
 	}
 	key, ok := table.ParseSortKey(*sortBy)
 	if !ok {
@@ -78,8 +79,7 @@ func run() error {
 	defer stop()
 
 	store := docker.NewStore(client)
-	// Fail early with a clear message instead of an empty table when the
-	// daemon is not reachable at startup; later outages are retried.
+	// Only a daemon unreachable at startup is fatal; later outages are retried.
 	if err := store.Sync(ctx); err != nil {
 		return fmt.Errorf("cannot reach docker at %s: %w", client.Host(), err)
 	}
@@ -100,8 +100,7 @@ func run() error {
 			return client.InspectRaw(ctx, docker.Kind(kind), id)
 		},
 		RefreshVolumeSizes: func() {
-			// Sizing volumes makes the daemon walk their contents,
-			// so do it on demand and not more than once a minute.
+			// Expensive: the daemon walks the volumes' contents.
 			if store.VolumeSizesAge() > time.Minute {
 				store.RefreshVolumeSizes(ctx)
 			}
@@ -111,13 +110,13 @@ func run() error {
 	go collector.Run(ctx, *interval, func(s table.Snapshot) { program.Send(ui.SnapshotMsg(s)) })
 	_, err = program.Run()
 	if ctx.Err() != nil {
-		return nil // interrupted by a signal: a normal way to leave
+		return nil // interrupted by a signal
 	}
 	return err
 }
 
-// newSource picks where metrics come from. The cgroup tree is cheaper and
-// richer but only exists on the machine the daemon runs on.
+// newSource returns the metrics source called name. The cgroup tree only
+// exists on the machine the daemon runs on.
 func newSource(name string, client *docker.Client, cfg sample.Config) (collect.Source, error) {
 	switch name {
 	case "cgroup":
@@ -133,13 +132,13 @@ func newSource(name string, client *docker.Client, cfg sample.Config) (collect.S
 	return nil, fmt.Errorf("unknown source %q: use auto, cgroup or api", name)
 }
 
-// forced marks a stats API source as the fallback it is, for display.
+// forced is a stats API source that snapshots report as the fallback.
 type forced struct{ *statsapi.Source }
 
 func (forced) Fallen() bool { return true }
 
 // runBatch prints snapshots as text or JSON. Rates need two readings, so
-// the first reading is taken silently and output starts one interval later.
+// output starts after one interval.
 func runBatch(ctx context.Context, c *collect.Collector, store *docker.Store, interval time.Duration, iterations int, opts table.Options, jsonOut bool, procsOf string) error {
 	if procsOf != "" {
 		id, err := findContainer(store, procsOf)

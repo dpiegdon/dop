@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// maxLogLine is the length in bytes, timestamp included, at which a log line
-// is cut.
+// maxLogLine is the length in bytes, timestamp included, at which a line is
+// cut.
 const maxLogLine = 64 << 10
 
 // LogLine is one line of a container's log, without its line ending.

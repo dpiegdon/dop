@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// statsState holds what the stats endpoints serve. It has its own lock so
-// that it is independent of the container list.
+// statsState holds what the stats endpoints serve, independent of the
+// container list.
 type statsState struct {
 	mu         sync.Mutex
 	containers map[string]*containerStats
@@ -28,15 +28,12 @@ type containerStats struct {
 	psArgs string
 }
 
-// container returns the entry for id, creating it if needed. The caller
-// holds s.mu.
+// container returns the entry for id, creating it if needed; s.mu must be
+// held.
 func (s *statsState) container(id string) *containerStats {
 	c := s.containers[id]
 	if c == nil {
 		c = &containerStats{}
-		if s.containers == nil {
-			s.containers = map[string]*containerStats{}
-		}
 		s.containers[id] = c
 	}
 	return c
@@ -133,7 +130,6 @@ func mustMarshal(v any) json.RawMessage {
 	return doc
 }
 
-// registerStats adds the stats-related endpoints to mux.
 func (d *Daemon) registerStats(mux *http.ServeMux) {
 	mux.HandleFunc("GET /containers/{id}/stats", d.serveStats)
 	mux.HandleFunc("GET /containers/{id}/top", d.serveTop)
@@ -193,7 +189,7 @@ func serveDoc(w http.ResponseWriter, id string, fail int, doc json.RawMessage) {
 	case fail != 0:
 		writeJSON(w, fail, map[string]string{"message": "injected failure for " + id})
 	case doc == nil:
-		writeJSON(w, http.StatusNotFound, map[string]string{"message": "No such container: " + id})
+		notFound(w, "No such container: %s", id)
 	default:
 		writeJSON(w, http.StatusOK, doc)
 	}

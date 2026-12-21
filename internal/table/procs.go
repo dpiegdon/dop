@@ -3,9 +3,8 @@ package table
 import (
 	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/dpiegdon/dop/internal/sample"
 )
@@ -59,21 +58,20 @@ func BuildProcs(procs []sample.Process, opts ProcOptions) []ProcRow {
 	for i := range procs {
 		sorted[i] = &procs[i]
 	}
-	sort.SliceStable(sorted, func(i, j int) bool {
-		a, b := sorted[i], sorted[j]
-		if c := compareProcs(a, b, opts.Sort); c != 0 {
-			return (c < 0) != opts.Reverse
+	slices.SortStableFunc(sorted, func(a, b *sample.Process) int {
+		c := compareProcs(a, b, opts.Sort)
+		if opts.Reverse {
+			c = -c
 		}
-		return a.Pid < b.Pid
+		return cmp.Or(c, cmp.Compare(a.Pid, b.Pid))
 	})
 
-	filter := strings.ToLower(opts.Filter)
 	if opts.Tree {
-		return procTree(sorted, filter)
+		return procTree(sorted, opts.Filter)
 	}
 	var rows []ProcRow
 	for _, p := range sorted {
-		if matchesProc(p, filter) {
+		if matchesProc(p, opts.Filter) {
 			rows = append(rows, procRow(p, ""))
 		}
 	}
@@ -147,14 +145,11 @@ func procRow(p *sample.Process, prefix string) ProcRow {
 // procCommand returns the command line, or the short name of a process that
 // has none. It is not safe to print.
 func procCommand(p *sample.Process) string {
-	if p.Cmdline == "" {
-		return p.Comm
-	}
-	return p.Cmdline
+	return cmp.Or(p.Cmdline, p.Comm)
 }
 
 func matchesProc(p *sample.Process, filter string) bool {
-	return strings.Contains(strings.ToLower(procCommand(p)), filter) || strconv.Itoa(p.Pid) == filter
+	return contains(filter, procCommand(p)) || strconv.Itoa(p.Pid) == filter
 }
 
 // compareProcs orders a before b (negative) in the natural direction of key.
@@ -169,7 +164,7 @@ func compareProcs(a, b *sample.Process, key ProcSort) int {
 	case ProcIO:
 		return cmp.Compare(b.ReadRate+b.WriteRate, a.ReadRate+a.WriteRate)
 	case ProcName:
-		return strings.Compare(procCommand(a), procCommand(b))
+		return cmp.Compare(procCommand(a), procCommand(b))
 	}
 	return 0
 }

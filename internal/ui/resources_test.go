@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	webID   = "aaaaaaaaaaaa1111"
+	dbID    = "bbbbbbbbbbbb2222"
 	frontID = "f0f0f0f0f0f0aaaa"
 	oldWeb  = "sha256:01d01d01d01daaaa"
 	newWeb  = "sha256:4e34e34e34e3aaaa"
@@ -29,7 +31,7 @@ func resourceSnapshot() SnapshotMsg {
 		return l
 	}
 	web := &docker.Container{
-		ID: "aaaaaaaaaaaa1111", Name: "shop-web-1", Image: "shop/web", ImageID: oldWeb,
+		ID: webID, Name: "shop-web-1", Image: "shop/web", ImageID: oldWeb,
 		Labels: project("web"), State: "running", Health: "healthy", StartedAt: now.Add(-time.Hour),
 		RestartCount: 3, RestartPolicy: "always", Command: "serve --all",
 		Env: []string{"TOKEN=hunter2", "MODE=prod"},
@@ -45,7 +47,7 @@ func resourceSnapshot() SnapshotMsg {
 		CPULimit: 1.5, MemLimit: 512 << 20,
 	}
 	db := &docker.Container{
-		ID: "bbbbbbbbbbbb2222", Name: "shop-db-1", Image: "postgres:16", ImageID: pgImage,
+		ID: dbID, Name: "shop-db-1", Image: "postgres:16", ImageID: pgImage,
 		Labels: project("db"), State: "exited", ExitCode: 137,
 		Mounts:   []docker.Mount{{Type: "volume", Name: "shop_data", Destination: "/pg"}},
 		Networks: []docker.Endpoint{{NetworkID: frontID, NetworkName: "shop_front", IPv4: "10.0.0.3"}},
@@ -73,30 +75,7 @@ func resourceSnapshot() SnapshotMsg {
 
 func openResources(deps Deps, width int, keys ...string) Model {
 	m := send(New(table.Options{}, deps), tea.WindowSizeMsg{Width: width, Height: 50}, resourceSnapshot())
-	for _, k := range keys {
-		m = send(m, key(k))
-	}
-	return m
-}
-
-func wantView(t *testing.T, m Model, want ...string) {
-	t.Helper()
-	view := stripANSI(m.View())
-	for _, w := range want {
-		if !strings.Contains(view, w) {
-			t.Errorf("view lacks %q:\n%s", w, view)
-		}
-	}
-}
-
-func rejectView(t *testing.T, m Model, reject ...string) {
-	t.Helper()
-	view := stripANSI(m.View())
-	for _, r := range reject {
-		if strings.Contains(view, r) {
-			t.Errorf("view should not have %q:\n%s", r, view)
-		}
-	}
+	return press(m, keys...)
 }
 
 func TestSwitchingViews(t *testing.T) {
@@ -173,11 +152,7 @@ func TestResourceViewsNarrowAndQuit(t *testing.T) {
 		{"4", "down", "i"}, {"4", "down", "down", "i"}, {"4", "down", "i", "I"},
 	} {
 		m := openResources(deps, 60, keys...)
-		for i, line := range strings.Split(stripANSI(m.View()), "\n") {
-			if n := len([]rune(line)); n > 60 {
-				t.Errorf("%v: line %d is %d cells wide", keys, i, n)
-			}
-		}
+		wantWidth(t, strings.Join(keys, " "), m, 60)
 		// q walks back one screen at a time and quits from the top level.
 		for len(m.stack) > 0 {
 			depth := len(m.stack)

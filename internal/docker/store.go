@@ -1,10 +1,12 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,14 +25,11 @@ type Container struct {
 	Name         string
 	Image        string
 	Labels       map[string]string
-	Created      time.Time
 	State        string // created, running, paused, restarting, exited, dead
 	Health       string // "", starting, healthy, unhealthy
 	Pid          int    // init process on the host, 0 when not running
 	ExitCode     int
-	OOMKilled    bool
 	StartedAt    time.Time
-	FinishedAt   time.Time
 	RestartCount int
 	NetworkMode  string
 	CPULimit     float64 // configured limit in cores, 0 for none
@@ -79,8 +78,8 @@ type Store struct {
 	// relistDelay is how long events are collected before a re-list.
 	relistDelay time.Duration
 
-	// Changed receives a value (without blocking) whenever anything
-	// the store holds changes.
+	// Changed receives a value, without blocking, whenever anything the
+	// store holds changes.
 	Changed chan struct{}
 }
 
@@ -104,12 +103,7 @@ func NewStore(client *Client) *Store {
 func (s *Store) Containers() []*Container {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]*Container, 0, len(s.containers))
-	for _, c := range s.containers {
-		out = append(out, c)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
+	return slices.SortedFunc(maps.Values(s.containers), func(a, b *Container) int { return cmp.Compare(a.Name, b.Name) })
 }
 
 // Err returns the current connection problem, or nil while connected.
@@ -192,13 +186,11 @@ func (s *Store) remove(id string) {
 }
 
 // Run follows the event stream until ctx ends, reconnecting and resyncing
-// when the stream breaks. The first connection error is also returned through
-// Err so a UI can show it.
+// when the stream breaks. Err reports the problem while disconnected.
 func (s *Store) Run(ctx context.Context) {
 	backoff := time.Second
 	for ctx.Err() == nil {
-		// Subscribe before the full sync so that nothing that happens
-		// during the sync is missed; events seen twice are harmless.
+		// Sync only once subscribed, so that no change is missed.
 		err := s.client.Events(ctx,
 			func() error {
 				if err := s.Sync(ctx); err != nil {
@@ -218,15 +210,13 @@ func (s *Store) Run(ctx context.Context) {
 			return
 		case <-time.After(backoff):
 		}
-		if backoff < 8*time.Second {
-			backoff *= 2
-		}
+		backoff = min(2*backoff, 8*time.Second)
 	}
 }
 
 func (s *Store) handle(ctx context.Context, ev Event) {
-	// Log first: the entry for a container's last network disconnect needs
-	// the container's name, which handling the event may drop.
+	// Log first: a network disconnect entry needs the container's name,
+	// which handling the event may drop.
 	s.logEvent(ev)
 	switch Kind(ev.Type) {
 	case KindContainer:
@@ -260,19 +250,14 @@ func (s *Store) handle(ctx context.Context, ev Event) {
 }
 
 func (s *Store) handleContainer(ctx context.Context, ev Event) {
-	if ev.Actor.ID == "" {
-		return
-	}
-	// exec_* events fire for every health check and docker exec and never
-	// change what dop shows.
-	if strings.HasPrefix(ev.Action, "exec_") {
-		return
-	}
-	if ev.Action == "destroy" {
+	switch {
+	case ev.Actor.ID == "":
+	case strings.HasPrefix(ev.Action, "exec_"): // frequent, and never changes a container
+	case ev.Action == "destroy":
 		s.remove(ev.Actor.ID)
-		return
+	default:
+		s.refresh(ctx, ev.Actor.ID)
 	}
-	s.refresh(ctx, ev.Actor.ID)
 }
 
 func isNotFound(err error) bool {

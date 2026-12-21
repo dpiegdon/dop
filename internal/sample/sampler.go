@@ -1,10 +1,12 @@
 package sample
 
-import "time"
+import (
+	"maps"
+	"time"
+)
 
-// minInterval is the shortest gap between samples of one container that
-// moves its rate baseline. Rates over shorter gaps are mostly noise, so a
-// quick re-sample reuses the previous rates.
+// minInterval is the shortest gap between readings that moves a rate
+// baseline. A quicker re-sample returns the previous rates.
 const minInterval = 100 * time.Millisecond
 
 // Sampler reads container and host metrics and keeps the previous counters
@@ -13,8 +15,7 @@ type Sampler struct {
 	cfg        Config
 	r          reader
 	host       hostState
-	containers map[string]*containerState
-	gen        uint64
+	containers map[string]*containerState // by container ID
 	procs      processState
 	ifaces     ifaceState
 	endpoints  map[string]*endpointState // by container ID
@@ -22,7 +23,6 @@ type Sampler struct {
 
 // containerState is what the sampler remembers about one container.
 type containerState struct {
-	gen uint64 // last Sample call that saw this container
 	pid int
 	dir string // resolved cgroup directory, "" if unknown
 
@@ -59,31 +59,23 @@ func New(cfg Config) *Sampler {
 // Sample reads the host and every target at time now. The result map is
 // keyed by Target.ID. State for containers not in targets is discarded.
 func (s *Sampler) Sample(now time.Time, targets []Target) (Host, map[string]Metrics) {
-	s.gen++
 	host := s.sampleHost(now)
 	out := make(map[string]Metrics, len(targets))
 	for _, t := range targets {
 		out[t.ID] = s.sampleContainer(now, t)
 	}
-	for id, st := range s.containers {
-		if st.gen != s.gen {
-			delete(s.containers, id)
-		}
-	}
+	maps.DeleteFunc(s.containers, func(id string, _ *containerState) bool {
+		_, ok := out[id]
+		return !ok
+	})
 	return host, out
 }
 
 func (s *Sampler) sampleContainer(now time.Time, t Target) Metrics {
 	st := s.containers[t.ID]
-	if st == nil {
+	if st == nil || st.pid != t.Pid {
 		st = &containerState{pid: t.Pid}
 		s.containers[t.ID] = st
-	}
-	st.gen = s.gen
-	if st.pid != t.Pid {
-		st.pid = t.Pid
-		st.dir = ""
-		st.resetBase()
 	}
 	if st.dir == "" {
 		st.dir = s.resolveCgroup(t)
@@ -95,16 +87,14 @@ func (s *Sampler) sampleContainer(now time.Time, t Target) Metrics {
 	var m Metrics
 	var cur counters
 	if !s.readCgroup(st.dir, &m, &cur) {
-		// The cached directory went away; the cgroup may have been
-		// recreated elsewhere.
+		// The cgroup may have been recreated elsewhere.
+		gone := st.dir
+		*st = containerState{pid: t.Pid}
 		dir := s.resolveCgroup(t)
-		if dir == "" || dir == st.dir || !s.readCgroup(dir, &m, &cur) {
-			st.dir = ""
-			st.resetBase()
+		if dir == "" || dir == gone || !s.readCgroup(dir, &m, &cur) {
 			return Metrics{}
 		}
 		st.dir = dir
-		st.resetBase()
 	}
 
 	if !t.HostNet {
@@ -112,41 +102,32 @@ func (s *Sampler) sampleContainer(now time.Time, t Target) Metrics {
 	}
 	m.NetOK = cur.netOK
 
-	r, hasRates := st.update(now, cur)
-	m.HasRates = hasRates
-	m.CPUPercent = r.cpu
-	m.Throttled = r.throttled
-	m.DiskRead = r.diskRead
-	m.DiskWrite = r.diskWrite
+	st.update(now, cur)
+	m.HasRates = st.lastHasRates
+	m.CPUPercent = st.last.cpu
+	m.Throttled = st.last.throttled
+	m.DiskRead = st.last.diskRead
+	m.DiskWrite = st.last.diskWrite
 	if m.NetOK {
-		m.NetRx = r.netRx
-		m.NetTx = r.netTx
+		m.NetRx = st.last.netRx
+		m.NetTx = st.last.netTx
 	}
 	return m
 }
 
-func (st *containerState) resetBase() {
-	st.hasBase = false
-	st.base = counters{}
-	st.last = rates{}
-	st.lastHasRates = false
-}
-
 // update computes rates from the baseline to cur and makes cur the new
 // baseline, unless now is too close to the baseline.
-func (st *containerState) update(now time.Time, cur counters) (rates, bool) {
-	if st.hasBase && now.Sub(st.baseTime) < minInterval {
-		return st.last, st.lastHasRates
+func (st *containerState) update(now time.Time, cur counters) {
+	elapsed := now.Sub(st.baseTime)
+	if st.hasBase && elapsed < minInterval {
+		return
 	}
 	var r rates
-	hasRates := st.hasBase
-	if hasRates {
+	if st.hasBase {
 		b := st.base
-		secs := now.Sub(st.baseTime).Seconds()
+		secs := elapsed.Seconds()
 		if b.cpuOK && cur.cpuOK {
-			if cur.cpuUsec >= b.cpuUsec {
-				r.cpu = float64(cur.cpuUsec-b.cpuUsec) / (secs * 1e6) * 100
-			}
+			r.cpu = counterRate(b.cpuUsec, cur.cpuUsec, secs) / 1e6 * 100
 			if cur.throttled >= b.throttled {
 				r.throttled = cur.throttled - b.throttled
 			}
@@ -160,10 +141,18 @@ func (st *containerState) update(now time.Time, cur counters) (rates, bool) {
 			r.netTx = float64(cur.tx-b.tx) / secs
 		}
 	}
+	st.last = r
+	st.lastHasRates = st.hasBase
 	st.hasBase = true
 	st.baseTime = now
 	st.base = cur
-	st.last = r
-	st.lastHasRates = hasRates
-	return r, hasRates
+}
+
+// counterRate is the increase per second, or 0 for a counter that went
+// backwards.
+func counterRate(prev, cur uint64, secs float64) float64 {
+	if cur < prev {
+		return 0
+	}
+	return float64(cur-prev) / secs
 }

@@ -1,12 +1,11 @@
 package ui
 
 import (
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/dpiegdon/dop/internal/sample"
 	"github.com/dpiegdon/dop/internal/table"
@@ -52,11 +51,11 @@ func procNames(m Model) string {
 func TestProcsOpenAndClose(t *testing.T) {
 	m, focus := openProcs(t, 140)
 	m = send(m, procSnapshot(30, 10), procSnapshot(30, 10))
-	if want := []string{"solo"}; !reflect.DeepEqual(*focus, want) {
+	if want := []string{"solo"}; !slices.Equal(*focus, want) {
 		t.Errorf("focus calls %q, want %q", *focus, want)
 	}
 	m = send(m, key("esc"))
-	if want := []string{"solo", ""}; !reflect.DeepEqual(*focus, want) {
+	if want := []string{"solo", ""}; !slices.Equal(*focus, want) {
 		t.Errorf("focus calls after esc %q, want %q", *focus, want)
 	}
 	if m.top() != m.bases[viewContainers] {
@@ -78,16 +77,10 @@ func TestProcsWithoutDeps(t *testing.T) {
 func TestProcsView(t *testing.T) {
 	m, _ := openProcs(t, 140)
 	m = send(m, procSnapshot(30, 10))
-	view := stripANSI(m.View())
-	for _, want := range []string{
+	wantView(t, m,
 		"dop  solo  processes   3 processes   CPU 1%   MEM 100M   sort: cpu↓",
-		"PID", "COMMAND", "101", "30%", "50M", "web serve", "job queue", "tini -- run", "q back",
-	} {
-		if !strings.Contains(view, want) {
-			t.Errorf("view lacks %q:\n%s", want, view)
-		}
-	}
-	if lines := strings.Count(view, "\n") + 1; lines != 12 {
+		"PID", "COMMAND", "101", "30%", "50M", "web serve", "job queue", "tini -- run", "q back")
+	if lines := strings.Count(m.View(), "\n") + 1; lines != 12 {
 		t.Errorf("view has %d lines, want the full 12-line screen", lines)
 	}
 }
@@ -170,7 +163,7 @@ func TestProcsInspect(t *testing.T) {
 	if _, ok := m.top().(*procs); !ok {
 		t.Errorf("esc from the details left %T in front", m.top())
 	}
-	if want := []string{"solo"}; !reflect.DeepEqual(*focus, want) {
+	if want := []string{"solo"}; !slices.Equal(*focus, want) {
 		t.Errorf("focus calls %q, want %q", *focus, want)
 	}
 }
@@ -207,11 +200,7 @@ func TestProcsNarrowTerminalDoesNotOverflow(t *testing.T) {
 		m, _ := openProcs(t, width)
 		for _, snap := range []SnapshotMsg{procSnapshot(30, 10), unreadable} {
 			m = send(m, snap)
-			for i, line := range strings.Split(m.View(), "\n") {
-				if n := runewidth.StringWidth(stripANSI(line)); n > width {
-					t.Errorf("width %d: line %d is %d cells wide", width, i, n)
-				}
-			}
+			wantWidth(t, "processes", m, width)
 		}
 	}
 }

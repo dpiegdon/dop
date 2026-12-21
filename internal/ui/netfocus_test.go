@@ -36,7 +36,7 @@ func TestNetworkFocusFollowsScreens(t *testing.T) {
 		calls = nil
 	}
 	want("list")
-	m.push(newDetail("network", frontID))
+	m.push(newDetail(docker.KindNetwork, frontID))
 	want("open", frontID)
 	m = send(m, resourceSnapshot())
 	want("new data")
@@ -52,12 +52,12 @@ func TestNetworkFocusFollowsScreens(t *testing.T) {
 	m = send(m, key("esc"))
 	want("closed", "")
 
-	m.push(newDetail("network", frontID))
+	m.push(newDetail(docker.KindNetwork, frontID))
 	m = send(m, key("1"))
 	want("left for a list", frontID, "")
 
-	m.push(newDetail("network", frontID))
-	m.push(newDetail("container", webID))
+	m.push(newDetail(docker.KindNetwork, frontID))
+	m.push(newDetail(docker.KindContainer, webID))
 	calls = nil
 	m = send(m, key("1"))
 	if n := len(calls); m.networkFocus != "" || n == 0 || calls[n-1] != "" {
