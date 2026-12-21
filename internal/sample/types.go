@@ -62,10 +62,12 @@ type Host struct {
 
 // Process is one process of a container.
 type Process struct {
-	Pid   int  // as seen from the host
-	NSPid int  // as seen inside the container, 0 if unknown
-	PPid  int  // parent, as seen from the host
-	UID   int  // effective user ID, -1 if unknown
+	Pid   int // as seen from the host
+	NSPid int // as seen inside the container, 0 if unknown
+	PPid  int // parent, as seen from the host
+	UID   int // effective user ID, -1 if unknown
+	// User is UID's name in the container's /etc/passwd, "" if unknown.
+	User  string
 	State byte // R, S, D, Z, T, ... from /proc/PID/stat
 	// Comm is the kernel's short command name; Cmdline the full command
 	// line with arguments joined by spaces, empty for kernel threads and

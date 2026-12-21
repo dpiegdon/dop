@@ -38,6 +38,7 @@ type Container struct {
 	MemLimit      int64
 	PidsLimit     int64 // 0 is reported as null, like the daemon does
 	RestartPolicy string
+	TTY           bool
 }
 
 // Daemon is a fake Docker daemon.
@@ -52,6 +53,7 @@ type Daemon struct {
 	subs       map[chan []byte]struct{}
 	server     *http.Server
 	stats      statsState
+	logs       logState
 }
 
 // New returns a daemon with no containers, networks, volumes or images.
@@ -72,6 +74,7 @@ func (d *Daemon) Serve(l net.Listener) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /containers/json", d.list)
 	mux.HandleFunc("GET /containers/{id}/json", d.inspect)
+	mux.HandleFunc("GET /containers/{id}/logs", d.serveLogs)
 	mux.HandleFunc("GET /events", d.events)
 	d.registerResources(mux)
 	d.registerStats(mux)
@@ -98,6 +101,9 @@ func (d *Daemon) Set(c Container, action string) {
 	d.mu.Lock()
 	d.containers[c.ID] = c
 	d.mu.Unlock()
+	if !running(c) {
+		d.endLogs(c.ID)
+	}
 	d.Emit(c.ID, action)
 }
 
@@ -107,6 +113,7 @@ func (d *Daemon) Remove(id string) {
 	attrs := d.containerAttrs(id)
 	delete(d.containers, id)
 	d.mu.Unlock()
+	d.endLogs(id)
 	d.EmitEvent("container", "destroy", id, attrs)
 }
 
@@ -217,6 +224,7 @@ func (d *Daemon) inspect(w http.ResponseWriter, r *http.Request) {
 			"Labels":       c.Labels,
 			"Env":          c.Env,
 			"ExposedPorts": exposed,
+			"Tty":          c.TTY,
 		},
 		"HostConfig": map[string]any{
 			"NetworkMode":   c.NetworkMode,

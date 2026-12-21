@@ -81,7 +81,7 @@ func (s *resources) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 				return false, nil
 			}
 			s.fold(r)
-		case "enter", "right", "l":
+		case "enter", "right":
 			if s.inspect(m, r) {
 				return true, nil
 			}

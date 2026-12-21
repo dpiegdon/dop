@@ -126,14 +126,23 @@ func (s *sim) stepResources(now time.Time, dt float64) {
 	}
 }
 
-// addTraffic counts a container's traffic for the networks it is attached to.
+// netShare returns the fraction of the container's traffic on its i-th
+// network. The shares sum to 1 and decrease with i.
+func (c *container) netShare(i int) float64 {
+	n := len(c.Nets)
+	return float64(n-i) / float64(n*(n+1)/2)
+}
+
+// addTraffic splits a container's traffic between the networks it is attached
+// to.
 func (s *sim) addTraffic(c *container, rx, tx, rxPk, txPk float64) {
-	for _, a := range c.Nets {
+	for i, a := range c.Nets {
 		n := s.network(a.Network)
-		n.Rx += tx
-		n.RxPk += txPk
-		n.Tx += rx
-		n.TxPk += rxPk
+		f := c.netShare(i)
+		n.Rx += tx * f
+		n.RxPk += txPk * f
+		n.Tx += rx * f
+		n.TxPk += rxPk * f
 	}
 }
 

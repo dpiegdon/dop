@@ -45,6 +45,7 @@ type container struct {
 	startOffset    int     // ticks from Started to init's start time
 	phase          float64 // offsets the sine waves so containers differ
 	noise          float64 // smoothed noise, in cores
+	nextLog        time.Time
 }
 
 // host holds machine-wide cumulative CPU time per CPU, in USER_HZ ticks.
@@ -95,6 +96,7 @@ func newSim(d *fakedocker.Daemon, now time.Time) *sim {
 		}
 		s.containers = append(s.containers, c)
 		d.Set(c.docker(), "")
+		s.seedLogs(c, now)
 	}
 	// Give the host CPU counters a plausible history (a few days of uptime).
 	for i := range s.host.cpu {
@@ -181,6 +183,7 @@ func (c *container) docker() fakedocker.Container {
 		CPULimit:      c.CPULimit,
 		MemLimit:      int64(c.MemLimit),
 		PidsLimit:     int64(c.PidsLimit),
+		TTY:           c.TTY,
 	}
 }
 
@@ -233,6 +236,7 @@ func (s *sim) step(now time.Time) (gone []stopped) {
 		s.addTraffic(c, c.c.RxBytes-before.RxBytes, c.c.TxBytes-before.TxBytes,
 			c.c.RxPk-before.RxPk, c.c.TxPk-before.TxPk)
 		s.publishStats(c, now)
+		s.stepLogs(c, now)
 		total += c.CPUNow
 		mem += c.MemNow
 	}

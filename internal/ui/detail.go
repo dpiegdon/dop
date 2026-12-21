@@ -39,6 +39,11 @@ func newDetail(kind, id string) screen {
 }
 
 func (s *detail) refresh(m *Model) {
+	if s.kind == docker.KindNetwork {
+		setNetworkFocus(m, s.id)
+	} else {
+		setNetworkFocus(m, "")
+	}
 	name, rows := detailLines(&m.snap, s.kind, s.id, s.showEnv)
 	if rows == nil {
 		rows = []detailLine{{key: "gone", cell: table.Text(string(s.kind) + " is gone")}}
@@ -54,12 +59,24 @@ func (s *detail) refresh(m *Model) {
 	s.list.sync(keys, m.bodyHeight())
 }
 
+func (s *detail) close(m *Model) { setNetworkFocus(m, "") }
+
+func setNetworkFocus(m *Model, networkID string) {
+	if m.networkFocus == networkID {
+		return
+	}
+	m.networkFocus = networkID
+	if m.deps.SetNetworkFocus != nil {
+		m.deps.SetNetworkFocus(networkID)
+	}
+}
+
 func (s *detail) capturing() bool { return false }
 
 func (s *detail) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 	if !s.list.navigate(msg, m.bodyHeight()) {
 		switch msg.String() {
-		case "enter", "right", "l":
+		case "enter", "right":
 			if i := s.list.index(); i >= 0 {
 				if to := s.rows[i]; to.id != "" {
 					m.push(newDetail(string(to.kind), to.id))
@@ -398,7 +415,11 @@ func (b *detailBuilder) network(n *docker.Network) {
 					text += "  " + portText(p)
 				}
 			}
-			b.link(docker.KindContainer, c.ID, c.Name, strings.TrimSpace(text))
+			var traffic []table.Span
+			if r, ok := b.snap.EndpointRates[c.ID]; ok && b.snap.EndpointRatesFor == n.ID {
+				traffic = []table.Span{plain(fmt.Sprintf("  rx %s/s tx %s/s", table.Bytes(r.Rx), table.Bytes(r.Tx)))}
+			}
+			b.link(docker.KindContainer, c.ID, c.Name, strings.TrimSpace(text), traffic...)
 		}
 	}
 	b.end()

@@ -63,6 +63,7 @@ type Network struct {
 	Scope    string
 	Internal bool
 	Subnets  []Subnet
+	Options  map[string]string // driver options
 	Labels   map[string]string
 	Created  time.Time
 }
@@ -188,6 +189,7 @@ func (c *Client) ListNetworks(ctx context.Context) ([]*Network, error) {
 		Scope    string
 		Internal bool
 		Created  string
+		Options  map[string]string
 		Labels   map[string]string
 		IPAM     struct {
 			Config []struct {
@@ -207,6 +209,7 @@ func (c *Client) ListNetworks(ctx context.Context) ([]*Network, error) {
 			Driver:   e.Driver,
 			Scope:    e.Scope,
 			Internal: e.Internal,
+			Options:  e.Options,
 			Labels:   e.Labels,
 			Created:  parseTime(e.Created),
 		}

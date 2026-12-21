@@ -7,6 +7,7 @@ package docker
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,14 +25,15 @@ const DefaultHost = "unix:///var/run/docker.sock"
 
 // Client talks to a Docker daemon.
 type Client struct {
-	http  *http.Client
-	host  string
-	local bool
+	http   *http.Client
+	host   string
+	scheme string // of request URLs
+	local  bool
 }
 
-// NewClient returns a client for host, a unix:// socket or a tcp:// address
-// (plain HTTP, no TLS). An empty host falls back to $DOCKER_HOST and then to
-// DefaultHost.
+// NewClient returns a client for host, a unix:// socket or a tcp:// address.
+// An empty host falls back to $DOCKER_HOST and then to DefaultHost.
+// $DOCKER_TLS_VERIFY and $DOCKER_CERT_PATH select TLS for tcp://.
 func NewClient(host string) (*Client, error) {
 	if host == "" {
 		host = os.Getenv("DOCKER_HOST")
@@ -43,14 +45,33 @@ func NewClient(host string) (*Client, error) {
 	if !ok || (network != "unix" && network != "tcp") || addr == "" {
 		return nil, fmt.Errorf("unsupported docker host %q: use unix://PATH or tcp://HOST:PORT", host)
 	}
+	scheme := "http"
+	var tlsCfg *tls.Config
+	if network == "tcp" {
+		home, _ := os.UserHomeDir() // tlsConfig reports an empty home if it needs one
+		var err error
+		tlsCfg, err = tlsConfig(os.Getenv("DOCKER_TLS_VERIFY"), os.Getenv("DOCKER_CERT_PATH"), home)
+		if err != nil {
+			return nil, err
+		}
+		if tlsCfg != nil {
+			scheme = "https"
+			if tlsCfg.ServerName, _, err = net.SplitHostPort(addr); err != nil {
+				return nil, fmt.Errorf("docker host %q: %w", host, err)
+			}
+		}
+	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	return &Client{
-		host:  host,
-		local: network == "unix",
+		host:   host,
+		scheme: scheme,
+		local:  network == "unix",
 		http: &http.Client{
 			Transport: &http.Transport{
 				// The stats API source fetches many containers at once.
 				MaxIdleConnsPerHost: 16,
+				TLSClientConfig:     tlsCfg,
+				TLSHandshakeTimeout: 5 * time.Second,
 				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 					return dialer.DialContext(ctx, network, addr)
 				},
@@ -67,7 +88,7 @@ func (c *Client) Host() string { return c.host }
 func (c *Client) Local() bool { return c.local }
 
 func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
-	u := "http://docker" + path
+	u := c.scheme + "://docker" + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
@@ -153,6 +174,7 @@ type inspectJSON struct {
 		Labels       map[string]string
 		Env          []string
 		ExposedPorts map[string]struct{}
+		Tty          bool
 	}
 	HostConfig struct {
 		NetworkMode   string
@@ -202,6 +224,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (*Container, error) {
 		MemLimit:      in.HostConfig.Memory,
 		PidsLimit:     max(in.HostConfig.PidsLimit, 0),
 		RestartPolicy: in.HostConfig.RestartPolicy.Name,
+		TTY:           in.Config.Tty,
 	}
 	sort.Slice(ct.Mounts, func(i, j int) bool { return ct.Mounts[i].Destination < ct.Mounts[j].Destination })
 	switch hc := in.HostConfig; {

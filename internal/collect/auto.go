@@ -67,7 +67,24 @@ func (a *Auto) Interfaces(now time.Time) map[string]sample.IfRate {
 	return nil
 }
 
+// EndpointRates returns container traffic on a network when the active source
+// has it.
+func (a *Auto) EndpointRates(now time.Time, targets []sample.EndpointTarget) map[string]sample.IfRate {
+	if a.fallen {
+		return nil
+	}
+	if s, ok := a.Primary.(endpointSource); ok {
+		return s.EndpointRates(now, targets)
+	}
+	return nil
+}
+
 // interfaceSource is a Source that also knows host interface traffic.
 type interfaceSource interface {
 	Interfaces(now time.Time) map[string]sample.IfRate
+}
+
+// endpointSource is a Source that also knows container traffic per network.
+type endpointSource interface {
+	EndpointRates(now time.Time, targets []sample.EndpointTarget) map[string]sample.IfRate
 }

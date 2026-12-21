@@ -29,10 +29,12 @@ Metadata and events come from the Docker API. Metrics come from one of:
 | Source | Used when | Missing |
 |---|---|---|
 | `cgroup`: cgroup v2 tree and `/proc` | default | |
-| `api`: Docker stats API | `tcp://` host, or no container's cgroup is readable (rootless Docker, Docker Desktop) | host usage, OOM counts, bridge traffic; per process: CPU, I/O, in-container PID |
+| `api`: Docker stats API | `tcp://` host, or no container's cgroup is readable (rootless Docker, Docker Desktop) | host usage, OOM counts, bridge traffic; per process: CPU, I/O, in-container PID, user name |
 
 `-source` forces one. With `api` the title shows `(stats API)`. `tcp://` is
-plain HTTP; TLS is not supported.
+plain HTTP unless `DOCKER_TLS_VERIFY` (TLS, server verified) or only
+`DOCKER_CERT_PATH` (TLS, server not verified) is set. `DOCKER_CERT_PATH`,
+default `~/.docker`, holds `ca.pem`, `cert.pem` and `key.pem`.
 
 ## Usage
 
@@ -77,7 +79,8 @@ does `esc` in a top-level view.
 
 | View | Key | Action |
 |---|---|---|
-| containers | `enter`, `→`, `l` | processes of the container; on a group row: fold |
+| containers | `enter`, `→` | processes of the container; on a group row: fold |
+| containers, processes | `l` | follow the container's log |
 | containers, networks, volumes | `space` | fold the project or service at the cursor |
 | containers, processes | `<` `>` or `,` `.` | previous, next sort column |
 | containers, processes | `r` | reverse the sort order |
@@ -85,8 +88,8 @@ does `esc` in a top-level view.
 | containers | `o` | running containers only |
 | containers | `c` | clear the `!` marker of the row at the cursor; of all rows when the cursor is hidden |
 | processes | `t` | process tree or flat list |
-| networks, volumes, images | `enter`, `→`, `l` | details of the row |
-| details | `enter`, `→`, `l` | follow the link at the cursor (lines marked `→`) |
+| networks, volumes, images | `enter`, `→` | details of the row |
+| details | `enter`, `→` | follow the link at the cursor (lines marked `→`) |
 | details | `I` | raw inspect JSON |
 | container details | `e` | show or mask environment values |
 
@@ -125,7 +128,7 @@ Processes in the container's cgroup, including nested cgroups.
 | Column | Content |
 |---|---|
 | PID, NSPID | PID on the host and inside the container |
-| UID | effective user ID, numeric |
+| USER | effective user, by the container's /etc/passwd when readable (needs root), else numeric |
 | S | process state |
 | CPU% | 100 = one core |
 | RSS | resident memory |
@@ -142,7 +145,7 @@ Networks and volumes are grouped by compose project.
 | View | Column | Content |
 |---|---|---|
 | networks | CTRS | attached containers |
-| networks | TRAFFIC rx/tx | bytes/s on the host bridge interface (`br-<id>`, `docker0`); bridge networks only |
+| networks | TRAFFIC rx/tx | bytes/s on the host bridge interface (`br-<id>`, `docker0` or a configured name); bridge networks only |
 | volumes | SIZE | computed by the daemon when the view is opened, at most once a minute; `…` until known |
 | volumes | USED BY, STATUS | containers mounting it; `unused` |
 | images | CTRS | containers running this image |
@@ -152,8 +155,17 @@ Networks and volumes are grouped by compose project.
 
 Details of a container, network, volume or image, updated live. Links lead
 to related objects: a container's image, volumes and networks; a network's,
-volume's or image's containers. Environment values are masked until `e`;
-the raw JSON is not masked.
+volume's or image's containers. Network details show each container's
+traffic on that network (source `cgroup` only); for containers on several
+networks this needs permission to read `/proc/PID/root` (root). Environment
+values are masked until `e`; the raw JSON is not masked.
+
+## Logs
+
+The last 200 lines of the container's log, then new ones as they arrive; at
+most 5000 are kept. Moving the cursor or `f` pauses following, `f` or `G`
+resumes it. stderr is yellow; ANSI colours are stripped. The stream ends when
+the container stops.
 
 ## Events
 

@@ -133,7 +133,7 @@ func TestHiddenCursorHasNoCurrentRow(t *testing.T) {
 
 	// The image has a link to its container, but no line is current.
 	m = openDetail(Deps{}, docker.KindImage, pgImage)
-	for _, k := range []string{"enter", "right", "l"} {
+	for _, k := range []string{"enter", "right"} {
 		if m = press(m, k); len(m.stack) != 1 {
 			t.Fatalf("detail: %q opened something", k)
 		}

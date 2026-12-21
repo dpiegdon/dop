@@ -17,6 +17,7 @@ type Sampler struct {
 	gen        uint64
 	procs      processState
 	ifaces     ifaceState
+	endpoints  map[string]*endpointState // by container ID
 }
 
 // containerState is what the sampler remembers about one container.

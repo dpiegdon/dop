@@ -1,0 +1,110 @@
+package sample
+
+import (
+	"bytes"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// EndpointTarget is one container's attachment to a network.
+type EndpointTarget struct {
+	ID  string // full container ID
+	Pid int    // init process as seen from the host
+	MAC string // of the container's interface on the network
+	// Only is set when the container is on no other network.
+	Only bool
+}
+
+// endpointState is what the sampler remembers about one endpoint.
+type endpointState struct {
+	target EndpointTarget
+	iface  string // interface with the target's MAC, "" if unknown or Only
+
+	hasBase bool
+	time    time.Time
+	base    [2]uint64 // rx, tx
+
+	hasRate bool
+	rate    IfRate
+}
+
+// EndpointRates returns the traffic of each target on its network, by
+// container ID. A target is absent until it has been read twice, when a
+// counter went backwards, and when its interface cannot be determined.
+// State for targets not in targets is discarded.
+func (s *Sampler) EndpointRates(now time.Time, targets []EndpointTarget) map[string]IfRate {
+	states := make(map[string]*endpointState, len(targets))
+	rates := make(map[string]IfRate, len(targets))
+	for _, t := range targets {
+		st := s.endpoints[t.ID]
+		if st == nil || st.target != t {
+			st = &endpointState{target: t}
+		}
+		if !st.hasBase || now.Sub(st.time) >= minInterval {
+			cur, ok := s.readEndpoint(st)
+			if !ok {
+				continue
+			}
+			st.update(now, cur)
+		}
+		states[t.ID] = st
+		if st.hasRate {
+			rates[t.ID] = st.rate
+		}
+	}
+	s.endpoints = states
+	return rates
+}
+
+func (st *endpointState) update(now time.Time, cur [2]uint64) {
+	b := st.base
+	st.hasRate = st.hasBase && cur[0] >= b[0] && cur[1] >= b[1]
+	if st.hasRate {
+		secs := now.Sub(st.time).Seconds()
+		st.rate = IfRate{Rx: float64(cur[0]-b[0]) / secs, Tx: float64(cur[1]-b[1]) / secs}
+	}
+	st.hasBase, st.time, st.base = true, now, cur
+}
+
+// readEndpoint reads the byte counters of st's target, looking up its
+// interface first if that is not known, gone or recreated.
+func (s *Sampler) readEndpoint(st *endpointState) (cur [2]uint64, ok bool) {
+	t := st.target
+	if t.Only {
+		cur[0], cur[1], ok = s.readNetDev(t.Pid)
+		return cur, ok
+	}
+	if t.Pid <= 0 || t.MAC == "" {
+		return cur, false
+	}
+	dir := filepath.Join(s.cfg.ProcRoot, strconv.Itoa(t.Pid))
+	data, err := s.r.read(filepath.Join(dir, "net", "dev"))
+	if err != nil {
+		return cur, false
+	}
+	ifaces := make(map[string][2]uint64)
+	parseNetDev(data, func(name []byte, rx, tx uint64) {
+		if string(name) != "lo" {
+			ifaces[string(name)] = [2]uint64{rx, tx}
+		}
+	})
+	if cur, ok = ifaces[st.iface]; ok && cur[0] >= st.base[0] && cur[1] >= st.base[1] {
+		return cur, true
+	}
+	// Through the container's root, since its sysfs mount shows its own
+	// network namespace.
+	sys := filepath.Join(dir, "root", "sys", "class", "net")
+	for name, c := range ifaces {
+		addr, err := s.r.read(filepath.Join(sys, name, "address"))
+		if err == nil && strings.EqualFold(string(bytes.TrimSpace(addr)), t.MAC) {
+			if name != st.iface {
+				// Another interface's counters are no baseline.
+				st.iface, st.hasBase = name, false
+			}
+			return c, true
+		}
+	}
+	return cur, false
+}

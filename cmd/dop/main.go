@@ -91,7 +91,9 @@ func run() error {
 	}
 
 	deps := ui.Deps{
-		SetFocus: collector.SetFocus,
+		SetFocus:        collector.SetFocus,
+		Logs:            client.Logs,
+		SetNetworkFocus: collector.SetNetworkFocus,
 		InspectRaw: func(kind, id string) ([]byte, error) {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()

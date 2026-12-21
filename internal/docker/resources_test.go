@@ -139,7 +139,7 @@ func TestSparseDocuments(t *testing.T) {
 			"HostConfig":{"PidsLimit":null},
 			"NetworkSettings":{"Ports":{"80/tcp":null},"Networks":{"x":null}}}`,
 		"/containers/unlimited/json": `{"Id":"unlimited","HostConfig":{"PidsLimit":-1},"NetworkSettings":null}`,
-		"/networks":                  `[{"Id":"n","Name":"none","Labels":null,"IPAM":{"Config":null}},{"IPAM":null}]`,
+		"/networks":                  `[{"Id":"n","Name":"none","Options":null,"Labels":null,"IPAM":{"Config":null}},{"IPAM":null}]`,
 		"/volumes":                   `{"Volumes":[{"Name":"v","CreatedAt":"","Labels":null},{}]}`,
 		"/images/json":               `[{"Id":"i","RepoTags":null},{"Id":"j","RepoTags":["<none>:<none>"]}]`,
 		"/system/df":                 `{"Volumes":[{"Name":"a","UsageData":null},{"Name":"b","UsageData":{"Size":-1}},{"Name":"c","UsageData":{"Size":7}}]}`,
@@ -183,6 +183,7 @@ func TestListAndInspectRaw(t *testing.T) {
 	d.SetNetwork(fakedocker.Network{
 		ID: "n1", Name: "shop_default", Driver: "bridge", Scope: "local", Internal: true, Labels: labels, Created: created,
 		Subnets: []fakedocker.Subnet{{CIDR: "10.0.0.0/24", Gateway: "10.0.0.1"}},
+		Options: map[string]string{"com.docker.network.bridge.name": "shop0"},
 	}, "")
 	d.SetVolume(fakedocker.Volume{
 		Name: "shop_data", Driver: "local", Mountpoint: "/m", Scope: "local", Labels: labels, Created: created, Size: 5,
@@ -197,6 +198,7 @@ func TestListAndInspectRaw(t *testing.T) {
 	check(t, "network", *networks[0], docker.Network{
 		ID: "n1", Name: "shop_default", Driver: "bridge", Scope: "local", Internal: true, Labels: labels, Created: created,
 		Subnets: []docker.Subnet{{CIDR: "10.0.0.0/24", Gateway: "10.0.0.1"}},
+		Options: map[string]string{"com.docker.network.bridge.name": "shop0"},
 	})
 	check(t, "network project", networks[0].Project(), "shop")
 

@@ -23,9 +23,10 @@ type Collector struct {
 	Store  *docker.Store
 	Source Source
 
-	mu    sync.Mutex
-	focus string
-	kick  chan struct{}
+	mu       sync.Mutex
+	focus    string
+	netFocus string
+	kick     chan struct{}
 }
 
 // New returns a collector.
@@ -38,6 +39,15 @@ func New(store *docker.Store, source Source) *Collector {
 func (c *Collector) SetFocus(id string) {
 	c.mu.Lock()
 	c.focus = id
+	c.mu.Unlock()
+	c.Kick()
+}
+
+// SetNetworkFocus names the network whose containers' traffic snapshots should
+// include, or "" for none, and triggers a snapshot.
+func (c *Collector) SetNetworkFocus(networkID string) {
+	c.mu.Lock()
+	c.netFocus = networkID
 	c.mu.Unlock()
 	c.Kick()
 }
@@ -57,7 +67,7 @@ func target(ct *docker.Container) sample.Target {
 // Snapshot samples all running containers now.
 func (c *Collector) Snapshot(now time.Time) table.Snapshot {
 	c.mu.Lock()
-	focus := c.focus
+	focus, netFocus := c.focus, c.netFocus
 	c.mu.Unlock()
 
 	containers := c.Store.Containers()
@@ -81,6 +91,7 @@ func (c *Collector) Snapshot(now time.Time) table.Snapshot {
 		snap.Procs, snap.ProcsOK = c.Source.Processes(now, target(focused))
 	}
 	c.extend(&snap, now)
+	c.endpointRates(&snap, now, netFocus)
 	return snap
 }
 

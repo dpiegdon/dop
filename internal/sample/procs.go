@@ -24,8 +24,10 @@ const (
 // passed to Processes.
 type processState struct {
 	id    string
+	pid   int // init process
 	gen   uint64
 	procs map[int]*procState
+	users userState
 }
 
 // procState is what the sampler remembers about one process. Each process
@@ -59,11 +61,11 @@ type procRates struct {
 
 // Processes lists the processes of one container at time now, ordered by
 // Pid. ok is false when the container's cgroup cannot be found. Rates are
-// relative to earlier calls for the same container; asking for another
-// container discards them.
+// relative to earlier calls for the same container and init process; asking
+// for another discards them.
 func (s *Sampler) Processes(now time.Time, t Target) (procs []Process, ok bool) {
-	if s.procs.id != t.ID {
-		s.procs = processState{id: t.ID}
+	if s.procs.id != t.ID || s.procs.pid != t.Pid {
+		s.procs = processState{id: t.ID, pid: t.Pid}
 	}
 	dir := ""
 	if st := s.containers[t.ID]; st != nil && st.pid == t.Pid {
@@ -76,7 +78,12 @@ func (s *Sampler) Processes(now time.Time, t Target) (procs []Process, ok bool) 
 		s.procs.procs = nil
 		return nil, false
 	}
-	return s.processesIn(now, dir), true
+	procs = s.processesIn(now, dir)
+	users := s.procs.users.lookup(now, s.cfg.ProcRoot, t.Pid)
+	for i := range procs {
+		procs[i].User = users[procs[i].UID]
+	}
+	return procs, true
 }
 
 // processesIn lists the processes in the cgroup directory dir and its

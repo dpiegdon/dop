@@ -44,6 +44,7 @@ type Container struct {
 	MemLimit      int64      // configured limit in bytes, 0 for none
 	PidsLimit     int64      // configured limit, 0 for none
 	RestartPolicy string     // no, always, unless-stopped, on-failure
+	TTY           bool
 }
 
 // Project returns the compose project name, or "" for a standalone container.

@@ -66,6 +66,7 @@ type spec struct {
 	Mounts        []fakedocker.Mount
 	Nets          []attachment
 	RestartPolicy string
+	TTY           bool
 
 	CPU      float64 // mean usage in cores
 	CPUSwing float64 // amplitude of the slow sine wave, in cores
@@ -96,8 +97,8 @@ type spec struct {
 	NestProcs bool
 }
 
-// attachment connects a container to a network of the scenario. All traffic
-// of the container counts for each of its networks.
+// attachment connects a container to a network of the scenario. The
+// container's traffic is split between its networks, see netShare.
 type attachment struct {
 	Network, IP string
 }
@@ -384,6 +385,7 @@ var scenario = []spec{
 			{NSpid: 21, UID: 0, Args: []string{"sleep", "1"}, CPU: 0.1, Mem: 0.3, Threads: 1},
 		},
 		HealthFlips:   true,
+		TTY:           true,
 		Nets:          []attachment{{"bridge", "172.17.0.3"}},
 		RestartPolicy: "unless-stopped",
 	},

@@ -86,7 +86,7 @@ func TestFollowingLinks(t *testing.T) {
 	m := openDetail(Deps{}, docker.KindContainer, webID)
 	m = send(moveTo(t, m, docker.KindNetwork, frontID), key("enter"))
 	wantView(t, m, "dop  network: shop_front")
-	m = send(moveTo(t, m, docker.KindContainer, dbID), key("l"))
+	m = send(moveTo(t, m, docker.KindContainer, dbID), key("right"))
 	wantView(t, m, "dop  container: shop-db-1")
 	m = send(moveTo(t, m, docker.KindImage, pgImage), key("enter"))
 	wantView(t, m, "dop  image: postgres:16")

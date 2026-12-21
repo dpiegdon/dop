@@ -92,6 +92,9 @@ func (s *procs) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 		case "i":
 			m.push(newDetail("container", s.id))
 			return true, nil
+		case "l":
+			m.push(newLogs(s.id))
+			return true, nil
 		case ">", ".":
 			s.opts.Sort = s.opts.Sort.Next()
 		case "<", ",":
@@ -152,7 +155,7 @@ func (s *procs) header(*Model) string {
 }
 
 func (s *procs) help(*Model) string {
-	return s.filter.help("↑↓ move  < > sort  r reverse  t tree  / filter  i inspect  esc back  q quit")
+	return s.filter.help("↑↓ move  < > sort  r reverse  t tree  / filter  i inspect  l logs  esc back  q quit")
 }
 
 func (s *procs) lines(m *Model, height int) []string {

@@ -39,6 +39,10 @@ type Snapshot struct {
 	// IfRates is the traffic of the host's network interfaces by name;
 	// nil when it is not known.
 	IfRates map[string]sample.IfRate
+	// EndpointRates is the traffic of containers, by ID, on the network
+	// EndpointRatesFor; containers whose traffic is not known are absent.
+	EndpointRates    map[string]sample.IfRate
+	EndpointRatesFor string
 	// Fallback is set when metrics come from the Docker stats API
 	// because the daemon's cgroup tree is not readable here.
 	Fallback bool

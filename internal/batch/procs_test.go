@@ -31,7 +31,7 @@ func TestWriteProcs(t *testing.T) {
 	failing := unreadable
 	failing.Err = errors.New("connection lost")
 
-	const header = "PID NSPID UID S CPU% RSS THR READ/s WRITE/s COMMAND"
+	const header = "PID NSPID USER S CPU% RSS THR READ/s WRITE/s COMMAND"
 	for _, tt := range []struct {
 		name string
 		snap table.Snapshot

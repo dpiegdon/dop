@@ -117,6 +117,10 @@ func TestNetworkInterface(t *testing.T) {
 		{docker.Network{ID: netID, Name: "x", Driver: "bridge"}, "br-0123456789ab"},
 		{docker.Network{ID: netID, Name: "bridge", Driver: "bridge"}, "docker0"},
 		{docker.Network{ID: netID, Name: "x", Driver: "overlay"}, ""},
+		{docker.Network{ID: netID, Name: "x", Driver: "bridge", Options: map[string]string{bridgeNameOption: "shop0"}}, "shop0"},
+		{docker.Network{ID: netID, Name: "bridge", Driver: "bridge", Options: map[string]string{bridgeNameOption: "lan0"}}, "lan0"},
+		{docker.Network{ID: netID, Name: "x", Driver: "bridge", Options: map[string]string{"other": "y"}}, "br-0123456789ab"},
+		{docker.Network{ID: netID, Name: "x", Driver: "overlay", Options: map[string]string{bridgeNameOption: "shop0"}}, ""},
 	} {
 		if got := NetworkInterface(&tt.n); got != tt.want {
 			t.Errorf("%s/%s: got %q, want %q", tt.n.Driver, tt.n.Name, got, tt.want)
@@ -181,6 +185,40 @@ func TestOutdated(t *testing.T) {
 	} {
 		if got := Outdated(&docker.Container{Image: tt.ref, ImageID: tt.imageID}, img); got != tt.want {
 			t.Errorf("%s running %q: got %v, want %v", tt.ref, tt.imageID, got, tt.want)
+		}
+	}
+}
+
+func TestOutdatedFamiliarNames(t *testing.T) {
+	for _, tt := range []struct {
+		ref, tag string
+		want     bool
+	}{
+		{"docker.io/library/nginx", "nginx:latest", true},
+		{"index.docker.io/library/nginx:1", "nginx:1", true},
+		{"docker.io/nginx", "nginx:latest", true},
+		{"library/nginx:1.27", "nginx:1.27", true},
+		{"nginx:1.27", "docker.io/library/nginx:1.27", true},
+		{"docker.io/shop/web", "shop/web:latest", true},
+		{"library/nginx:1.27", "nginx:latest", false},
+		{"docker.io/shop/library/web", "shop/web:latest", false},
+		{"library/shop/web", "shop/web:latest", false},
+		{"registry.example.com/library/nginx", "nginx:latest", false},
+		{"registry.example.com/library/nginx", "registry.example.com/nginx:latest", false},
+		{"registry.example.com/library/nginx", "registry.example.com/library/nginx:latest", true},
+		{"localhost/library/nginx", "nginx:latest", false},
+		{"localhost:5000/app", "localhost:5000/app:latest", true},
+		{"localhost:5000/app:2", "localhost:5000/app:2", true},
+		{"localhost:5000/app", "app:latest", false},
+		{"localhost:5000", "localhost:5000", true}, // name and tag
+		{"localhost:5000/library/app", "localhost:5000/app:latest", false},
+		{"nginx@sha256:0123", "nginx:latest", false},
+		{"docker.io/library/nginx:1@sha256:0123", "nginx:1", false},
+		{"nginx@sha256:0123", "nginx@sha256:0123", false},
+	} {
+		c := &docker.Container{Image: tt.ref, ImageID: "sha256:old"}
+		if got := Outdated(c, &docker.Image{ID: "sha256:new", Tags: []string{tt.tag}}); got != tt.want {
+			t.Errorf("%s and %s: got %v, want %v", tt.ref, tt.tag, got, tt.want)
 		}
 	}
 }

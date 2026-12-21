@@ -212,12 +212,18 @@ func ImageSummary(snap Snapshot) string {
 	return fmt.Sprintf("%d images (%d unused, %d dangling)", len(snap.Images), unused, dangling)
 }
 
+// bridgeNameOption is the driver option that names a bridge network's host
+// interface.
+const bridgeNameOption = "com.docker.network.bridge.name"
+
 // NetworkInterface returns the name of the host interface a bridge network's
 // traffic passes through, or "" for other drivers.
 func NetworkInterface(n *docker.Network) string {
 	switch {
 	case n.Driver != "bridge":
 		return ""
+	case n.Options[bridgeNameOption] != "":
+		return n.Options[bridgeNameOption]
 	case n.Name == "bridge":
 		return "docker0"
 	}
@@ -233,17 +239,42 @@ func ShortID(id string) string {
 // Outdated reports whether c was created from a tag that now belongs to img
 // while c still runs a different image.
 func Outdated(c *docker.Container, img *docker.Image) bool {
-	return c.ImageID != "" && c.ImageID != img.ID && slices.Contains(img.Tags, withTag(c.Image))
+	if c.ImageID == "" || c.ImageID == img.ID {
+		return false
+	}
+	ref := familiarTag(c.Image)
+	return ref != "" && slices.ContainsFunc(img.Tags, func(tag string) bool { return familiarTag(tag) == ref })
 }
 
-// withTag appends the tag Docker implies to an image reference that has
-// neither a tag nor a digest.
-func withTag(ref string) string {
-	// A colon before the last slash belongs to a registry's port.
-	if strings.Contains(ref, "@") || strings.Contains(ref[strings.LastIndexByte(ref, '/')+1:], ":") {
-		return ref
+// familiarTag returns an image reference in Docker's short form: without the
+// default registry and its "library/" namespace, and with the tag, "latest"
+// if ref has none. It returns "" for a reference with a digest.
+func familiarTag(ref string) string {
+	if strings.Contains(ref, "@") {
+		return ""
 	}
-	return ref + ":latest"
+	host, rest, ok := strings.Cut(ref, "/")
+	switch {
+	case !ok:
+	case host == "docker.io" || host == "index.docker.io":
+		ref = trimLibrary(rest)
+	case host != "localhost" && !strings.ContainsAny(host, ".:"):
+		ref = trimLibrary(ref)
+	}
+	// A colon before the last slash belongs to a registry's port.
+	if !strings.Contains(ref[strings.LastIndexByte(ref, '/')+1:], ":") {
+		ref += ":latest"
+	}
+	return ref
+}
+
+// trimLibrary removes the namespace of official images, which holds only
+// single-component names.
+func trimLibrary(name string) string {
+	if short, ok := strings.CutPrefix(name, "library/"); ok && !strings.Contains(short, "/") {
+		return short
+	}
+	return name
 }
 
 // volumeUsers counts the containers mounting each volume.

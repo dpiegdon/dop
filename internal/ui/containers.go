@@ -162,7 +162,7 @@ func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 		switch msg.String() {
 		case " ":
 			s.fold()
-		case "enter", "right", "l":
+		case "enter", "right":
 			if r := s.current(); r != nil && r.Kind == table.RowContainer {
 				m.push(newProcs(r.Container.ID))
 				return true, nil
@@ -171,6 +171,11 @@ func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 		case "i":
 			if r := s.current(); r != nil && r.Kind == table.RowContainer {
 				m.push(newDetail("container", r.Container.ID))
+				return true, nil
+			}
+		case "l":
+			if r := s.current(); r != nil && r.Kind == table.RowContainer {
+				m.push(newLogs(r.Container.ID))
 				return true, nil
 			}
 		case ">", ".":
@@ -242,7 +247,7 @@ func (s *containers) title(m *Model) string {
 func (s *containers) header(*Model) string { return table.HeaderLine(s.cols) }
 
 func (s *containers) help(*Model) string {
-	return s.filter.help("↑↓ move  enter processes  i inspect  space fold  < > sort  r reverse  / filter  t tree  o running  c clear !  e events  tab views  q quit")
+	return s.filter.help("↑↓ move  enter processes  i inspect  l logs  space fold  < > sort  r reverse  / filter  t tree  o running  c clear !  e events  tab views  q quit")
 }
 
 func (s *containers) lines(m *Model, height int) []string {

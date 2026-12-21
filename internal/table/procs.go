@@ -179,26 +179,27 @@ func ProcCols() []Col {
 	return []Col{
 		{Title: "PID", Width: 7, Right: true},
 		{Title: "NSPID", Width: 6, Right: true, Prio: 4},
-		{Title: "UID", Width: 6, Right: true, Prio: 3},
+		{Title: "USER", Width: 8, Prio: 3},
 		{Title: "S", Width: 1},
 		{Title: "CPU%", Width: 6, Right: true},
 		{Title: "RSS", Width: 6, Right: true},
 		{Title: "THR", Width: 4, Right: true, Prio: 5},
 		{Title: "READ/s", Width: 7, Right: true, Prio: 6},
 		{Title: "WRITE/s", Width: 7, Right: true, Prio: 6},
-		{Title: "COMMAND", Width: 20, Flex: true},
+		{Title: "COMMAND", Width: 19, Flex: true},
 	}
 }
 
 // Grid returns the cells of a process row for ProcCols.
 func (r *ProcRow) Grid() []Cell {
 	p := r.P
-	var nspid, uid, cpu, read, write string
+	var nspid, cpu, read, write string
 	if p.NSPid != 0 {
 		nspid = strconv.Itoa(p.NSPid)
 	}
-	if p.UID != -1 {
-		uid = strconv.Itoa(p.UID)
+	user := Clean(p.User)
+	if user == "" && p.UID != -1 {
+		user = strconv.Itoa(p.UID)
 	}
 	if p.HasRates {
 		cpu = fmt.Sprintf("%.0f%%", p.CPUPercent)
@@ -219,7 +220,7 @@ func (r *ProcRow) Grid() []Cell {
 	return []Cell{
 		Text(strconv.Itoa(p.Pid)),
 		Text(nspid),
-		Text(uid),
+		Text(user),
 		Styled(Clean(string(rune(p.State))), procStateStyle(p.State)),
 		Text(cpu),
 		Text(Bytes(float64(p.RSS))),

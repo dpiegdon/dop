@@ -205,6 +205,8 @@ func TestProcGrid(t *testing.T) {
 			"4242|7|0|Z|12%|0|3|2.0K|0|└ [we?b]", Bad, Dim},
 		{"unknown ids", with(func(p *sample.Process) { p.NSPid = 0; p.UID = -1; p.State = 'T' }), "",
 			"4242|||T|12%|5.0M|3|2.0K|0|web --port 80", Warn, Plain},
+		{"user name", with(func(p *sample.Process) { p.User = "ro\x1bot" }), "",
+			"4242|7|ro?ot|R|12%|5.0M|3|2.0K|0|web --port 80", Good, Plain},
 		{"escape sequence", with(func(p *sample.Process) { p.Cmdline = "a\x1b[31mb\nc"; p.State = 't' }), "",
 			"4242|7|0|t|12%|5.0M|3|2.0K|0|a?[31mb?c", Warn, Plain},
 	}
@@ -230,7 +232,7 @@ func TestProcGrid(t *testing.T) {
 
 func TestProcColsFit(t *testing.T) {
 	r := ProcRow{P: &sample.Process{
-		Pid: 4194304, NSPid: 32768, UID: 100000, State: 'S', Cmdline: strings.Repeat("long ", 50), Threads: 1234, RSS: 500 << 20,
+		Pid: 4194304, NSPid: 32768, UID: 100000, User: "systemd-network", State: 'S', Cmdline: strings.Repeat("long ", 50), Threads: 1234, RSS: 500 << 20,
 		HasRates: true, CPUPercent: 1600, IOOK: true, ReadRate: 900 << 20, WriteRate: 900 << 20,
 	}}
 	for _, tt := range []struct{ width, columns int }{{140, 10}, {80, 10}, {60, 7}, {45, 5}} {

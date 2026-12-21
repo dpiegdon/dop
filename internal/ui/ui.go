@@ -6,12 +6,14 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/table"
 )
 
@@ -24,10 +26,16 @@ type Deps struct {
 	// SetFocus names the container whose processes snapshots should
 	// carry, or "" for none.
 	SetFocus func(containerID string)
+	// SetNetworkFocus names the network whose containers' traffic
+	// snapshots should carry, or "" for none.
+	SetNetworkFocus func(networkID string)
 	// InspectRaw fetches the daemon's inspect document of an object.
 	InspectRaw func(kind, id string) ([]byte, error)
 	// RefreshVolumeSizes starts a background computation of volume sizes.
 	RefreshVolumeSizes func()
+	// Logs passes the last tail lines of a container's log and then new
+	// ones to emit until ctx or the log ends.
+	Logs func(ctx context.Context, id string, tail int, tty bool, emit func(docker.LogLine)) error
 }
 
 // screen is one full-screen view.
@@ -116,8 +124,12 @@ type Model struct {
 	bases   [numViews]screen
 	stack   []screen
 
+	networkFocus string // last passed to deps.SetNetworkFocus
+
 	showEvents bool
 	recentIDs  map[string]bool // containers with a recent event
+
+	pending []tea.Cmd // issued during the current Update
 }
 
 // New returns a model whose container list starts with opts.
@@ -172,16 +184,27 @@ func (m *Model) show(v view) {
 	m.top().refresh(m)
 }
 
+// issue has the current Update return cmd, for screen methods that cannot
+// return one themselves.
+func (m *Model) issue(cmd tea.Cmd) { m.pending = append(m.pending, cmd) }
+
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.update(msg)
+	cmds := append(m.pending, cmd)
+	m.pending = nil
+	return m, tea.Batch(cmds...)
+}
+
+func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.top().refresh(&m)
+		m.top().refresh(m)
 	case SnapshotMsg:
 		m.snap = table.Snapshot(msg)
 		m.observe()
-		m.top().refresh(&m)
+		m.top().refresh(m)
 	case tea.KeyMsg:
 		// Keys typed or pasted quickly arrive as one message holding
 		// several runes; handle them one by one, since an earlier one
@@ -189,20 +212,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 && !msg.Alt {
 			for _, r := range msg.Runes {
 				if cmd := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}); cmd != nil {
-					return m, cmd
+					return cmd
 				}
 			}
-			return m, nil
+			return nil
 		}
-		return m, m.key(msg)
+		return m.key(msg)
 	default:
 		for _, s := range m.stack {
 			if h, ok := s.(messageHandler); ok {
-				h.message(&m, msg)
+				h.message(m, msg)
 			}
 		}
 	}
-	return m, nil
+	return nil
 }
 
 func (m *Model) key(msg tea.KeyMsg) tea.Cmd {

@@ -43,6 +43,7 @@ type Network struct {
 	Scope    string
 	Internal bool
 	Subnets  []Subnet
+	Options  map[string]string
 	Labels   map[string]string
 	Created  time.Time
 }
@@ -360,6 +361,7 @@ func networkJSON(n Network) map[string]any {
 		"Scope":    n.Scope,
 		"Internal": n.Internal,
 		"Created":  n.Created.Format(time.RFC3339Nano),
+		"Options":  n.Options,
 		"Labels":   n.Labels,
 		"IPAM":     map[string]any{"Driver": "default", "Config": config},
 	}

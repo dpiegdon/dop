@@ -66,6 +66,9 @@ func (t tree) writeContainer(c *container, boot time.Time) error {
 	if err := os.MkdirAll(filepath.Join(pidDir, "net"), 0o755); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Join(pidDir, "root/etc"), 0o755); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cgDir, 0o755); err != nil {
 		return err
 	}
@@ -76,9 +79,10 @@ func (t tree) writeContainer(c *container, boot time.Time) error {
 		}
 	}
 	files := map[string][]byte{
-		filepath.Join(pidDir, "cgroup"):  []byte("0::" + c.cgroupPath() + "\n"),
-		filepath.Join(pidDir, "net/dev"): netDev(c.interfaces()),
-		filepath.Join(cgDir, "cpu.stat"): cpuStat(c),
+		filepath.Join(pidDir, "cgroup"):          []byte("0::" + c.cgroupPath() + "\n"),
+		filepath.Join(pidDir, "net/dev"):         netDev(c.interfaces()),
+		filepath.Join(pidDir, "root/etc/passwd"): []byte(passwd),
+		filepath.Join(cgDir, "cpu.stat"):         cpuStat(c),
 		filepath.Join(cgDir, "cpu.max"): []byte(limit(c.CPULimit*cfsPeriod) +
 			" " + strconv.Itoa(cfsPeriod) + "\n"),
 		filepath.Join(cgDir, "memory.max"):    []byte(limit(c.MemLimit) + "\n"),
@@ -100,6 +104,15 @@ func (t tree) writeContainer(c *container, boot time.Time) error {
 		pids = pids[:1]
 	}
 	files[filepath.Join(cgDir, "cgroup.procs")] = cgroupProcs(pids)
+	if len(c.Nets) > 1 {
+		for i, ep := range c.endpoints() {
+			dir := filepath.Join(pidDir, "root/sys/class/net", "eth"+strconv.Itoa(i))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
+			files[filepath.Join(dir, "address")] = []byte(ep.MAC + "\n")
+		}
+	}
 	for path, data := range files {
 		if err := writeFile(path, data); err != nil {
 			return err
@@ -214,10 +227,16 @@ type iface struct {
 // interfaces returns the interfaces in the container's network namespace.
 func (c *container) interfaces() []iface {
 	k := c.c
-	return []iface{
-		{"lo", k.LoBytes, k.LoPk, k.LoBytes, k.LoPk},
-		{"eth0", k.RxBytes, k.RxPk, k.TxBytes, k.TxPk},
+	lo := iface{"lo", k.LoBytes, k.LoPk, k.LoBytes, k.LoPk}
+	if len(c.Nets) < 2 {
+		return []iface{lo, {"eth0", k.RxBytes, k.RxPk, k.TxBytes, k.TxPk}}
 	}
+	out := []iface{lo}
+	for i := range c.Nets {
+		f := c.netShare(i)
+		out = append(out, iface{"eth" + strconv.Itoa(i), k.RxBytes * f, k.RxPk * f, k.TxBytes * f, k.TxPk * f})
+	}
+	return out
 }
 
 func netDev(ifaces []iface) []byte {

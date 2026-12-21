@@ -40,6 +40,14 @@ type procSpec struct {
 	Threads int
 }
 
+// passwd is the /etc/passwd of every container.
+const passwd = `root:x:0:0:root:/root:/bin/sh
+nginx:x:101:101:nginx:/nonexistent:/bin/false
+postgres:x:999:999::/var/lib/postgresql:/bin/sh
+app:x:1000:1000::/app:/bin/sh
+nobody:x:65534:65534:nobody:/nonexistent:/bin/false
+`
+
 // comm returns the kernel's short name for the process.
 func (p procSpec) comm() string {
 	name := p.Comm
