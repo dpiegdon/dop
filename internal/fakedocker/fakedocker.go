@@ -8,7 +8,7 @@ import (
 	"net"
 	"net/http"
 	"sort"
-	"strings"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -26,20 +26,43 @@ type Container struct {
 	StartedAt    time.Time
 	RestartCount int
 	NetworkMode  string
+	CPULimit     float64 // cores, 0 for none
+
+	ImageID       string
+	Path          string
+	Args          []string
+	Env           []string
+	Ports         []Port
+	Mounts        []Mount
+	Networks      []Endpoint
+	MemLimit      int64
+	PidsLimit     int64 // 0 is reported as null, like the daemon does
+	RestartPolicy string
 }
 
 // Daemon is a fake Docker daemon.
 type Daemon struct {
 	mu         sync.Mutex
 	containers map[string]Container
+	networks   map[string]Network
+	volumes    map[string]Volume
+	images     map[string]Image
+	requests   map[string]int
+	holds      map[string]chan struct{}
 	subs       map[chan []byte]struct{}
 	server     *http.Server
+	stats      statsState
 }
 
-// New returns a daemon with no containers.
+// New returns a daemon with no containers, networks, volumes or images.
 func New() *Daemon {
 	return &Daemon{
 		containers: map[string]Container{},
+		networks:   map[string]Network{},
+		volumes:    map[string]Volume{},
+		images:     map[string]Image{},
+		requests:   map[string]int{},
+		holds:      map[string]chan struct{}{},
 		subs:       map[chan []byte]struct{}{},
 	}
 }
@@ -47,11 +70,13 @@ func New() *Daemon {
 // Serve answers API requests on l until Close.
 func (d *Daemon) Serve(l net.Listener) error {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/containers/json", d.list)
-	mux.HandleFunc("/containers/", d.inspect)
-	mux.HandleFunc("/events", d.events)
+	mux.HandleFunc("GET /containers/json", d.list)
+	mux.HandleFunc("GET /containers/{id}/json", d.inspect)
+	mux.HandleFunc("GET /events", d.events)
+	d.registerResources(mux)
+	d.registerStats(mux)
 	d.mu.Lock()
-	d.server = &http.Server{Handler: mux}
+	d.server = &http.Server{Handler: d.observe(mux)}
 	srv := d.server
 	d.mu.Unlock()
 	return srv.Serve(l)
@@ -79,21 +104,48 @@ func (d *Daemon) Set(c Container, action string) {
 // Remove deletes a container and emits "destroy".
 func (d *Daemon) Remove(id string) {
 	d.mu.Lock()
+	attrs := d.containerAttrs(id)
 	delete(d.containers, id)
 	d.mu.Unlock()
-	d.Emit(id, "destroy")
+	d.EmitEvent("container", "destroy", id, attrs)
 }
 
-// Emit sends a container event to all subscribers.
+// Emit sends a container event to all subscribers. It carries the attributes
+// the daemon would add: name and image, and exitCode for "die".
 func (d *Daemon) Emit(id, action string) {
+	d.mu.Lock()
+	attrs := d.containerAttrs(id)
+	if action == "die" {
+		attrs["exitCode"] = strconv.Itoa(d.containers[id].ExitCode)
+	}
+	d.mu.Unlock()
+	d.EmitEvent("container", action, id, attrs)
+}
+
+// containerAttrs returns the event attributes of a container; d.mu must be
+// held.
+func (d *Daemon) containerAttrs(id string) map[string]string {
+	attrs := map[string]string{}
+	if c, ok := d.containers[id]; ok {
+		attrs["name"] = c.Name
+		attrs["image"] = c.Image
+	}
+	return attrs
+}
+
+// EmitEvent sends an event of any kind ("container", "network", "volume",
+// "image") to all subscribers. An empty action emits nothing.
+func (d *Daemon) EmitEvent(kind, action, id string, attrs map[string]string) {
 	if action == "" {
 		return
 	}
+	now := time.Now()
 	msg, _ := json.Marshal(map[string]any{
-		"Type":     "container",
+		"Type":     kind,
 		"Action":   action,
-		"Actor":    map[string]any{"ID": id},
-		"timeNano": time.Now().UnixNano(),
+		"Actor":    map[string]any{"ID": id, "Attributes": attrs},
+		"time":     now.Unix(),
+		"timeNano": now.UnixNano(),
 	})
 	msg = append(msg, '\n')
 	d.mu.Lock()
@@ -129,11 +181,11 @@ func (d *Daemon) list(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (d *Daemon) inspect(w http.ResponseWriter, r *http.Request) {
-	id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/json")
+	id := r.PathValue("id")
 	d.mu.Lock()
 	c, found := d.containers[id]
 	d.mu.Unlock()
-	if !ok || !found {
+	if !found {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "No such container: " + id})
 		return
 	}
@@ -146,19 +198,43 @@ func (d *Daemon) inspect(w http.ResponseWriter, r *http.Request) {
 	if c.Health != "" {
 		state["Health"] = map[string]any{"Status": c.Health}
 	}
+	exposed, bindings := portsJSON(c.Ports)
+	var pidsLimit any
+	if c.PidsLimit != 0 {
+		pidsLimit = c.PidsLimit
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"Id":           c.ID,
 		"Name":         "/" + c.Name,
 		"Created":      c.StartedAt.Format(time.RFC3339Nano),
 		"RestartCount": c.RestartCount,
 		"State":        state,
-		"Config":       map[string]any{"Image": c.Image, "Labels": c.Labels},
-		"HostConfig":   map[string]any{"NetworkMode": c.NetworkMode},
+		"Image":        c.ImageID,
+		"Path":         c.Path,
+		"Args":         c.Args,
+		"Config": map[string]any{
+			"Image":        c.Image,
+			"Labels":       c.Labels,
+			"Env":          c.Env,
+			"ExposedPorts": exposed,
+		},
+		"HostConfig": map[string]any{
+			"NetworkMode":   c.NetworkMode,
+			"NanoCpus":      int64(c.CPULimit * 1e9),
+			"Memory":        c.MemLimit,
+			"PidsLimit":     pidsLimit,
+			"RestartPolicy": map[string]any{"Name": c.RestartPolicy},
+		},
+		"Mounts": c.Mounts,
+		"NetworkSettings": map[string]any{
+			"Ports":    bindings,
+			"Networks": endpointsJSON(c.Networks),
+		},
 	})
 }
 
 func (d *Daemon) events(w http.ResponseWriter, r *http.Request) {
-	ch := make(chan []byte, 64)
+	ch := make(chan []byte, 1024)
 	d.mu.Lock()
 	d.subs[ch] = struct{}{}
 	d.mu.Unlock()

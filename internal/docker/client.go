@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"time"
 )
@@ -21,14 +22,16 @@ import (
 // DefaultHost is used when neither a flag nor DOCKER_HOST names a daemon.
 const DefaultHost = "unix:///var/run/docker.sock"
 
-// Client talks to a Docker daemon over a unix socket.
+// Client talks to a Docker daemon.
 type Client struct {
-	http *http.Client
-	host string
+	http  *http.Client
+	host  string
+	local bool
 }
 
-// NewClient returns a client for host, which must be a unix:// address. An
-// empty host falls back to $DOCKER_HOST and then to DefaultHost.
+// NewClient returns a client for host, a unix:// socket or a tcp:// address
+// (plain HTTP, no TLS). An empty host falls back to $DOCKER_HOST and then to
+// DefaultHost.
 func NewClient(host string) (*Client, error) {
 	if host == "" {
 		host = os.Getenv("DOCKER_HOST")
@@ -36,17 +39,20 @@ func NewClient(host string) (*Client, error) {
 	if host == "" {
 		host = DefaultHost
 	}
-	path, ok := strings.CutPrefix(host, "unix://")
-	if !ok {
-		return nil, fmt.Errorf("unsupported docker host %q: only unix:// sockets are supported (metrics are read from the local cgroup tree)", host)
+	network, addr, ok := strings.Cut(host, "://")
+	if !ok || (network != "unix" && network != "tcp") || addr == "" {
+		return nil, fmt.Errorf("unsupported docker host %q: use unix://PATH or tcp://HOST:PORT", host)
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	return &Client{
-		host: host,
+		host:  host,
+		local: network == "unix",
 		http: &http.Client{
 			Transport: &http.Transport{
+				// The stats API source fetches many containers at once.
+				MaxIdleConnsPerHost: 16,
 				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-					return dialer.DialContext(ctx, "unix", path)
+					return dialer.DialContext(ctx, network, addr)
 				},
 			},
 		},
@@ -55,6 +61,10 @@ func NewClient(host string) (*Client, error) {
 
 // Host returns the daemon address in use.
 func (c *Client) Host() string { return c.host }
+
+// Local reports whether the daemon is reached through a unix socket, and so
+// probably runs on this machine.
+func (c *Client) Local() bool { return c.local }
 
 func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
 	u := "http://docker" + path
@@ -122,6 +132,9 @@ func (c *Client) ListIDs(ctx context.Context) ([]string, error) {
 type inspectJSON struct {
 	ID           string `json:"Id"`
 	Name         string
+	Image        string
+	Path         string
+	Args         []string
 	Created      time.Time
 	RestartCount int
 	State        struct {
@@ -136,11 +149,26 @@ type inspectJSON struct {
 		}
 	}
 	Config struct {
-		Image  string
-		Labels map[string]string
+		Image        string
+		Labels       map[string]string
+		Env          []string
+		ExposedPorts map[string]struct{}
 	}
 	HostConfig struct {
-		NetworkMode string
+		NetworkMode   string
+		NanoCpus      int64
+		CpuQuota      int64
+		CpuPeriod     int64
+		Memory        int64
+		PidsLimit     int64 // null when unset, which leaves 0
+		RestartPolicy struct {
+			Name string
+		}
+	}
+	Mounts          []Mount
+	NetworkSettings struct {
+		Ports    map[string][]portBindingJSON
+		Networks map[string]endpointJSON
 	}
 }
 
@@ -164,6 +192,23 @@ func (c *Client) Inspect(ctx context.Context, id string) (*Container, error) {
 		FinishedAt:   in.State.FinishedAt,
 		RestartCount: in.RestartCount,
 		NetworkMode:  in.HostConfig.NetworkMode,
+
+		ImageID:       in.Image,
+		Command:       strings.TrimSpace(in.Path + " " + strings.Join(in.Args, " ")),
+		Env:           in.Config.Env,
+		Ports:         ports(in.Config.ExposedPorts, in.NetworkSettings.Ports),
+		Mounts:        in.Mounts,
+		Networks:      endpoints(in.NetworkSettings.Networks),
+		MemLimit:      in.HostConfig.Memory,
+		PidsLimit:     max(in.HostConfig.PidsLimit, 0),
+		RestartPolicy: in.HostConfig.RestartPolicy.Name,
+	}
+	sort.Slice(ct.Mounts, func(i, j int) bool { return ct.Mounts[i].Destination < ct.Mounts[j].Destination })
+	switch hc := in.HostConfig; {
+	case hc.NanoCpus > 0:
+		ct.CPULimit = float64(hc.NanoCpus) / 1e9
+	case hc.CpuQuota > 0 && hc.CpuPeriod > 0:
+		ct.CPULimit = float64(hc.CpuQuota) / float64(hc.CpuPeriod)
 	}
 	if in.State.Health != nil {
 		ct.Health = in.State.Health.Status
@@ -179,14 +224,25 @@ type Event struct {
 		ID         string
 		Attributes map[string]string
 	}
+	Time     int64 `json:"time"` // seconds
 	TimeNano int64 `json:"timeNano"`
 }
 
-// Events streams container events to fn until ctx ends or the stream breaks.
+// when returns the event's time, preferring the more precise field.
+func (ev *Event) when() time.Time {
+	if ev.TimeNano != 0 {
+		return time.Unix(0, ev.TimeNano)
+	}
+	return time.Unix(ev.Time, 0)
+}
+
+// Events streams container, network, volume and image events to fn until ctx ends or the stream breaks.
 // ready is called once the stream is established, before the first event;
 // an error from it ends the stream.
 func (c *Client) Events(ctx context.Context, ready func() error, fn func(Event)) error {
-	filters, _ := json.Marshal(map[string][]string{"type": {"container"}})
+	filters, _ := json.Marshal(map[string][]string{
+		"type": {string(KindContainer), string(KindNetwork), string(KindVolume), string(KindImage)},
+	})
 	resp, err := c.get(ctx, "/events", url.Values{"filters": {string(filters)}})
 	if err != nil {
 		return err

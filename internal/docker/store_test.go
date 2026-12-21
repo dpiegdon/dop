@@ -65,7 +65,7 @@ func TestInspectFields(t *testing.T) {
 	started := time.Now().Add(-time.Hour).Truncate(time.Second)
 	d.Set(fakedocker.Container{
 		ID: "abc", Name: "shop-web-1", Image: "nginx:1", State: "running", Health: "healthy",
-		Pid: 42, StartedAt: started, RestartCount: 3, NetworkMode: "shop_default",
+		Pid: 42, StartedAt: started, RestartCount: 3, NetworkMode: "shop_default", CPULimit: 1.5,
 		Labels: map[string]string{docker.LabelProject: "shop", docker.LabelService: "web"},
 	}, "")
 	got, err := c.Inspect(context.Background(), "abc")
@@ -74,7 +74,7 @@ func TestInspectFields(t *testing.T) {
 	}
 	if got.Name != "shop-web-1" || got.Image != "nginx:1" || got.State != "running" ||
 		got.Health != "healthy" || got.Pid != 42 || got.RestartCount != 3 ||
-		got.NetworkMode != "shop_default" || !got.StartedAt.Equal(started) ||
+		got.NetworkMode != "shop_default" || got.CPULimit != 1.5 || !got.StartedAt.Equal(started) ||
 		got.Project() != "shop" || got.Service() != "web" || !got.Running() {
 		t.Fatalf("unexpected container: %+v", got)
 	}
@@ -139,19 +139,35 @@ func TestStoreReconnects(t *testing.T) {
 	go s.Run(ctx)
 	waitFor(t, "initial sync", func() bool { return len(s.Containers()) == 1 })
 
+	d1.Emit("a", "pause")
+	waitFor(t, "log entry", func() bool { return len(s.Log()) == 1 })
+
 	d1.Close()
 	waitFor(t, "connection error", func() bool { return s.Err() != nil })
 
 	d2, _ := listen()
 	defer d2.Close()
 	d2.Set(fakedocker.Container{ID: "b", Name: "beta", State: "running"}, "")
+	d2.SetVolume(fakedocker.Volume{Name: "data"}, "")
 	waitFor(t, "resync after reconnect", func() bool {
 		return s.Err() == nil && equal(names(s), []string{"beta:running"})
 	})
+	if len(s.Volumes()) != 1 {
+		t.Errorf("volumes were not resynced: %v", s.Volumes())
+	}
+	if len(s.Log()) != 1 {
+		t.Errorf("log was not kept across the reconnect: %v", s.Log())
+	}
 }
 
-func TestNewClientRejectsNonUnix(t *testing.T) {
-	if _, err := docker.NewClient("tcp://10.0.0.1:2375"); err == nil {
-		t.Fatal("expected tcp:// to be rejected")
+func TestNewClientHosts(t *testing.T) {
+	for _, host := range []string{"ssh://host", "10.0.0.1:2375", "unix://"} {
+		if _, err := docker.NewClient(host); err == nil {
+			t.Errorf("expected %q to be rejected", host)
+		}
+	}
+	c, err := docker.NewClient("tcp://10.0.0.1:2375")
+	if err != nil || c.Local() {
+		t.Errorf("tcp host: err %v, local %v", err, c != nil && c.Local())
 	}
 }

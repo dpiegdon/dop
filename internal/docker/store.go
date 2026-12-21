@@ -33,6 +33,17 @@ type Container struct {
 	FinishedAt   time.Time
 	RestartCount int
 	NetworkMode  string
+	CPULimit     float64 // configured limit in cores, 0 for none
+
+	ImageID       string     // "sha256:..."
+	Command       string     // path and arguments joined by spaces
+	Env           []string   // "KEY=value"
+	Ports         []Port     // published and exposed, sorted by ContainerPort then Proto
+	Mounts        []Mount    // sorted by Destination
+	Networks      []Endpoint // sorted by NetworkName
+	MemLimit      int64      // configured limit in bytes, 0 for none
+	PidsLimit     int64      // configured limit, 0 for none
+	RestartPolicy string     // no, always, unless-stopped, on-failure
 }
 
 // Project returns the compose project name, or "" for a standalone container.
@@ -44,7 +55,8 @@ func (c *Container) Service() string { return c.Labels[LabelService] }
 // Running reports whether the container has live processes.
 func (c *Container) Running() bool { return c.State == "running" || c.State == "paused" }
 
-// Store is the set of known containers, kept current by Run.
+// Store is the set of known containers, networks, volumes and images, kept
+// current by Run.
 type Store struct {
 	client *Client
 
@@ -52,7 +64,22 @@ type Store struct {
 	containers map[string]*Container
 	err        error
 
-	// Changed receives a value (without blocking) whenever the set changes.
+	networks []*Network
+	volumes  []*Volume
+	images   []*Image
+	lists    map[Kind]*listState
+
+	sizes         map[string]int64 // volume sizes by name, from the last fetch
+	sizesAt       time.Time
+	sizesFetching bool
+
+	log []LogEntry
+
+	// relistDelay is how long events are collected before a re-list.
+	relistDelay time.Duration
+
+	// Changed receives a value (without blocking) whenever anything
+	// the store holds changes.
 	Changed chan struct{}
 }
 
@@ -61,7 +88,13 @@ func NewStore(client *Client) *Store {
 	return &Store{
 		client:     client,
 		containers: map[string]*Container{},
-		Changed:    make(chan struct{}, 1),
+		lists: map[Kind]*listState{
+			KindNetwork: {},
+			KindVolume:  {},
+			KindImage:   {},
+		},
+		relistDelay: 300 * time.Millisecond,
+		Changed:     make(chan struct{}, 1),
 	}
 }
 
@@ -99,7 +132,8 @@ func (s *Store) notify() {
 	}
 }
 
-// Sync replaces the store's contents with the daemon's current containers.
+// Sync replaces the store's contents with the daemon's current containers,
+// networks, volumes and images.
 func (s *Store) Sync(ctx context.Context) error {
 	ids, err := s.client.ListIDs(ctx)
 	if err != nil {
@@ -116,8 +150,19 @@ func (s *Store) Sync(ctx context.Context) error {
 		}
 		fresh[c.ID] = c
 	}
+	var applies []func()
+	for _, kind := range []Kind{KindNetwork, KindVolume, KindImage} {
+		apply, err := s.fetchList(ctx, kind)
+		if err != nil {
+			return err
+		}
+		applies = append(applies, apply)
+	}
 	s.mu.Lock()
 	s.containers = fresh
+	for _, apply := range applies {
+		apply()
+	}
 	s.err = nil
 	s.mu.Unlock()
 	s.notify()
@@ -179,7 +224,42 @@ func (s *Store) Run(ctx context.Context) {
 }
 
 func (s *Store) handle(ctx context.Context, ev Event) {
-	if ev.Type != "container" || ev.Actor.ID == "" {
+	// Log first: the entry for a container's last network disconnect needs
+	// the container's name, which handling the event may drop.
+	s.logEvent(ev)
+	switch Kind(ev.Type) {
+	case KindContainer:
+		s.handleContainer(ctx, ev)
+	case KindNetwork:
+		switch ev.Action {
+		case "connect", "disconnect":
+			s.scheduleList(ctx, KindNetwork)
+			if id := ev.Actor.Attributes["container"]; id != "" {
+				s.refresh(ctx, id)
+			}
+		case "create", "destroy", "update", "remove":
+			s.scheduleList(ctx, KindNetwork)
+		}
+	case KindVolume:
+		switch ev.Action {
+		case "destroy":
+			// A new volume of the same name must not inherit the size.
+			s.forgetVolumeSize(ev.Actor.ID)
+			s.scheduleList(ctx, KindVolume)
+		case "create":
+			s.scheduleList(ctx, KindVolume)
+		}
+	case KindImage:
+		switch ev.Action {
+		case "push", "save":
+		default:
+			s.scheduleList(ctx, KindImage)
+		}
+	}
+}
+
+func (s *Store) handleContainer(ctx context.Context, ev Event) {
+	if ev.Actor.ID == "" {
 		return
 	}
 	// exec_* events fire for every health check and docker exec and never
