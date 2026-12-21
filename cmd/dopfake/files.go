@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 // tree knows where the fake cgroup and /proc trees live.
@@ -36,22 +37,30 @@ func (t tree) writeAll(s *sim) error {
 		if c.State != "running" {
 			continue
 		}
-		if err := t.writeContainer(c); err != nil {
+		if err := t.writeContainer(c, s.boot); err != nil {
 			return err
 		}
+	}
+	if err := t.writeHostNet(s); err != nil {
+		return err
 	}
 	return t.writeHost(&s.host)
 }
 
-// remove deletes the files of a container that stopped while having pid.
+// remove deletes the files of a container that stopped while having pids.
 func (t tree) remove(st stopped) error {
 	if err := os.RemoveAll(filepath.Join(t.cgroup, st.c.cgroupPath())); err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(t.proc, strconv.Itoa(st.pid)))
+	for _, pid := range st.pids {
+		if err := os.RemoveAll(filepath.Join(t.proc, strconv.Itoa(pid))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func (t tree) writeContainer(c *container) error {
+func (t tree) writeContainer(c *container, boot time.Time) error {
 	pidDir := filepath.Join(t.proc, strconv.Itoa(c.Pid))
 	cgDir := filepath.Join(t.cgroup, c.cgroupPath())
 	if err := os.MkdirAll(filepath.Join(pidDir, "net"), 0o755); err != nil {
@@ -60,9 +69,15 @@ func (t tree) writeContainer(c *container) error {
 	if err := os.MkdirAll(cgDir, 0o755); err != nil {
 		return err
 	}
+	// Processes first, so that cgroup.procs only lists existing ones.
+	for _, p := range c.processes(boot) {
+		if err := t.writeProcess(p); err != nil {
+			return err
+		}
+	}
 	files := map[string][]byte{
 		filepath.Join(pidDir, "cgroup"):  []byte("0::" + c.cgroupPath() + "\n"),
-		filepath.Join(pidDir, "net/dev"): netDev(c),
+		filepath.Join(pidDir, "net/dev"): netDev(c.interfaces()),
 		filepath.Join(cgDir, "cpu.stat"): cpuStat(c),
 		filepath.Join(cgDir, "cpu.max"): []byte(limit(c.CPULimit*cfsPeriod) +
 			" " + strconv.Itoa(cfsPeriod) + "\n"),
@@ -75,8 +90,37 @@ func (t tree) writeContainer(c *container) error {
 	cur, stat := memory(c)
 	files[filepath.Join(cgDir, "memory.current")] = cur
 	files[filepath.Join(cgDir, "memory.stat")] = stat
+	pids := c.pids()
+	if c.NestProcs {
+		nested := filepath.Join(cgDir, "workers")
+		if err := os.MkdirAll(nested, 0o755); err != nil {
+			return err
+		}
+		files[filepath.Join(nested, "cgroup.procs")] = cgroupProcs(pids[1:])
+		pids = pids[:1]
+	}
+	files[filepath.Join(cgDir, "cgroup.procs")] = cgroupProcs(pids)
 	for path, data := range files {
 		if err := writeFile(path, data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t tree) writeProcess(p process) error {
+	dir := filepath.Join(t.proc, strconv.Itoa(p.Pid))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	files := map[string][]byte{
+		"stat":    procStat(p),
+		"status":  procStatus(p),
+		"cmdline": procCmdline(p),
+		"io":      procIO(p),
+	}
+	for name, data := range files {
+		if err := writeFile(filepath.Join(dir, name), data); err != nil {
 			return err
 		}
 	}
@@ -99,18 +143,30 @@ func cpuStat(c *container) []byte {
 		user+sys, user, sys, uint64(k.NrPeriods), uint64(k.NrThrottled), uint64(k.ThrottledUsec))
 }
 
-// memory returns memory.current and memory.stat. MemNow is the working set,
-// which dop computes as memory.current minus inactive_file; 40% of the page
-// cache is inactive.
+// memUsage holds the memory values of a container's cgroup, in bytes.
+type memUsage struct {
+	Current, Anon, File, ActiveFile, InactiveFile uint64
+}
+
+// memUsage splits the container's memory. MemNow is the working set, which
+// dop computes as memory.current minus inactive_file; 40% of the page cache
+// is inactive.
+func (c *container) memUsage() memUsage {
+	m := memUsage{File: uint64(c.MemFile)}
+	m.InactiveFile = m.File * 4 / 10
+	m.ActiveFile = m.File - m.InactiveFile
+	m.Anon = uint64(c.MemNow) - m.ActiveFile
+	m.Current = m.Anon + m.File
+	return m
+}
+
+// memory returns memory.current and memory.stat.
 func memory(c *container) (current, stat []byte) {
-	file := uint64(c.MemFile)
-	inactive := file * 4 / 10
-	active := file - inactive
-	anon := uint64(c.MemNow) - active
-	current = fmt.Appendf(nil, "%d\n", anon+file)
+	m := c.memUsage()
+	current = fmt.Appendf(nil, "%d\n", m.Current)
 	stat = fmt.Appendf(nil,
 		"anon %d\nfile %d\nshmem 0\nactive_anon %d\ninactive_anon %d\nactive_file %d\ninactive_file %d\n",
-		anon, file, anon/2, anon-anon/2, active, inactive)
+		m.Anon, m.File, m.Anon/2, m.Anon-m.Anon/2, m.ActiveFile, m.InactiveFile)
 	return current, stat
 }
 
@@ -119,31 +175,82 @@ func memEvents(c *container) []byte {
 		c.MemMaxEvents, c.OOMKills, c.OOMKills)
 }
 
-func ioStat(c *container) []byte {
+// diskIO holds a container's cumulative traffic on one block device.
+type diskIO struct {
+	Major, Minor               int
+	RBytes, WBytes, RIOs, WIOs uint64
+}
+
+// disks splits the container's disk traffic: most goes to the main disk, a
+// sliver to a second one.
+func (c *container) disks() []diskIO {
 	k := c.c
-	var b bytes.Buffer
-	// Most traffic goes to the main disk; a sliver to a second one.
-	fmt.Fprintf(&b, "8:0 rbytes=%d wbytes=%d rios=%d wios=%d dbytes=0 dios=0\n",
-		uint64(k.RBytes*0.95), uint64(k.WBytes*0.95), uint64(k.RIOs*0.95), uint64(k.WIOs*0.95))
+	part := func(major int, share float64) diskIO {
+		return diskIO{major, 0, uint64(k.RBytes * share), uint64(k.WBytes * share),
+			uint64(k.RIOs * share), uint64(k.WIOs * share)}
+	}
+	disks := []diskIO{part(8, 0.95)}
 	if k.RBytes+k.WBytes > 0 {
-		fmt.Fprintf(&b, "259:0 rbytes=%d wbytes=%d rios=%d wios=%d dbytes=0 dios=0\n",
-			uint64(k.RBytes*0.05), uint64(k.WBytes*0.05), uint64(k.RIOs*0.05), uint64(k.WIOs*0.05))
+		disks = append(disks, part(259, 0.05))
+	}
+	return disks
+}
+
+func ioStat(c *container) []byte {
+	var b bytes.Buffer
+	for _, d := range c.disks() {
+		fmt.Fprintf(&b, "%d:%d rbytes=%d wbytes=%d rios=%d wios=%d dbytes=0 dios=0\n",
+			d.Major, d.Minor, d.RBytes, d.WBytes, d.RIOs, d.WIOs)
 	}
 	return b.Bytes()
 }
 
-func netDev(c *container) []byte {
+// iface is one line of a net/dev file.
+type iface struct {
+	Name               string
+	Rx, RxPk, Tx, TxPk float64
+}
+
+// interfaces returns the interfaces in the container's network namespace.
+func (c *container) interfaces() []iface {
 	k := c.c
+	return []iface{
+		{"lo", k.LoBytes, k.LoPk, k.LoBytes, k.LoPk},
+		{"eth0", k.RxBytes, k.RxPk, k.TxBytes, k.TxPk},
+	}
+}
+
+func netDev(ifaces []iface) []byte {
 	var b bytes.Buffer
 	b.WriteString("Inter-|   Receive                                                |  Transmit\n")
 	b.WriteString(" face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n")
-	row := func(name string, rx, rxp, tx, txp float64) {
+	for _, i := range ifaces {
 		fmt.Fprintf(&b, "%6s: %8d %7d    0    0    0     0          0         0 %8d %7d    0    0    0     0       0          0\n",
-			name, uint64(rx), uint64(rxp), uint64(tx), uint64(txp))
+			i.Name, uint64(i.Rx), uint64(i.RxPk), uint64(i.Tx), uint64(i.TxPk))
 	}
-	row("lo", k.LoBytes, k.LoPk, k.LoBytes, k.LoPk)
-	row("eth0", k.RxBytes, k.RxPk, k.TxBytes, k.TxPk)
 	return b.Bytes()
+}
+
+// writeHostNet writes the host's /proc/net/dev: the interfaces the
+// host-network container sees, and the bridges.
+func (t tree) writeHostNet(s *sim) error {
+	var ifaces []iface
+	for _, c := range s.containers {
+		if c.NetworkMode == "host" {
+			ifaces = c.interfaces()
+			break
+		}
+	}
+	for _, n := range s.networks {
+		if name := n.bridge(); name != "" {
+			ifaces = append(ifaces, iface{name, n.Rx, n.RxPk, n.Tx, n.TxPk})
+		}
+	}
+	dir := filepath.Join(t.proc, "net")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(dir, "dev"), netDev(ifaces))
 }
 
 func (t tree) writeHost(h *host) error {
