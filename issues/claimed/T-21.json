@@ -5,6 +5,7 @@
     "docs",
     "agent"
   ],
+  "owner": "claude",
   "priority": 2,
   "title": "Review docs for completeness and accuracy",
   "updated_at": "2026-12-21T22:33:18+00:00"
