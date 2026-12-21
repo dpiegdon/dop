@@ -55,8 +55,11 @@ func run() error {
 	if *interval < 100*time.Millisecond {
 		return errors.New("delay must be at least 100ms")
 	}
-	if (*jsonOut || *procsOf != "") && !*batchMode {
-		return errors.New("-json and -c need batch mode (-b)")
+	if (*jsonOut || *procsOf != "" || *iterations != 0) && !*batchMode {
+		return errors.New("-n, -json and -c need batch mode (-b)")
+	}
+	if *iterations < 0 {
+		return errors.New("-n must not be negative")
 	}
 	if *jsonOut && *procsOf != "" {
 		return errors.New("-json and -c cannot be combined")

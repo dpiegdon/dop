@@ -35,7 +35,10 @@ Keep README.md in step with flags, keys and columns.
 
 ## Build and test
 
-    go build ./... && go vet ./... && go test ./...
+    make check
+
+`make check` runs golangci-lint (`.golangci.yml`) and `go test -race ./...`;
+both must pass before a commit. `make fmt` formats, `make build` writes `./dop`.
 
 Docker cannot run in the development container. Test against fakes: the
 cgroup and proc roots are configurable (`--cgroup-root`, `--proc-root`), and

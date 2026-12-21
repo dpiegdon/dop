@@ -71,7 +71,7 @@ func Format(r *Row, now time.Time) Cells {
 }
 
 func treeName(r *Row) string {
-	name := r.Name
+	name := Clean(r.Name)
 	if r.Kind == RowGroup {
 		name = foldMarker(r.Collapsed) + name
 	}

@@ -237,3 +237,21 @@ func TestCoalescedKeys(t *testing.T) {
 		t.Errorf("filtering %v, filter %q", cs(m).filter.typing, cs(m).filter.text)
 	}
 }
+
+func TestHistoryRecordedBehindOtherScreens(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30), key("2"))
+	for i := 1; i <= 3; i++ {
+		s := snapshot(60, 30)
+		s.Time = s.Time.Add(time.Duration(i) * time.Second)
+		m = send(m, s)
+	}
+	history := m.bases[viewContainers].(*containers).history
+	if len(history) == 0 {
+		t.Fatal("no history")
+	}
+	for id, h := range history {
+		if len(h) != 4 {
+			t.Errorf("%s: %d samples, want 4", id, len(h))
+		}
+	}
+}

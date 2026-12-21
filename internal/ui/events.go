@@ -83,7 +83,7 @@ func (m *Model) eventPane() []string {
 		cells := []table.Cell{
 			table.Text(e.Time.Local().Format("15:04:05")),
 			table.Text(string(e.Kind)),
-			table.Styled(e.Action, eventStyle(e)),
+			table.Styled(table.Clean(e.Action), eventStyle(e)),
 			table.Text(table.Clean(e.Name)),
 			table.Text(table.Clean(e.Detail)),
 		}

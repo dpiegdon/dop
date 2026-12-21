@@ -128,7 +128,7 @@ func (s *procs) sortColumn() ([]table.Col, string, string) {
 }
 
 func (s *procs) title(m *Model) string {
-	t := fmt.Sprintf("dop  %s  processes", s.name)
+	t := fmt.Sprintf("dop  %s  processes", table.Clean(s.name))
 	if s.notice == "" {
 		t += fmt.Sprintf("   %d processes", len(m.snap.Procs))
 	}

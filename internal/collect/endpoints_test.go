@@ -118,8 +118,8 @@ func TestAutoForwardsEndpointRates(t *testing.T) {
 	if got := a.EndpointRates(time.Time{}, targets); got["a"].Rx != 1 {
 		t.Errorf("got %v from the primary", got)
 	}
-	for range autoMisses {
-		a.Sample(time.Time{}, []sample.Target{{ID: "a"}})
+	for i := range autoMisses {
+		a.Sample(time.Unix(int64(i), 0), []sample.Target{{ID: "a"}})
 	}
 	if got := a.EndpointRates(time.Time{}, targets); got != nil || len(primary.calls) != 1 {
 		t.Errorf("got %v after the switch, %d calls", got, len(primary.calls))

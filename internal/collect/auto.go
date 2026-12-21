@@ -6,10 +6,12 @@ import (
 	"github.com/dpiegdon/dop/internal/sample"
 )
 
-// autoMisses is how many samples must come back empty before the
-// fallback takes over. A container that has just started may have no cgroup
-// yet.
-const autoMisses = 2
+// The fallback takes over when autoMisses samples came back empty over at
+// least autoGrace. A container that has just started may have no cgroup yet.
+const (
+	autoMisses = 2
+	autoGrace  = time.Second
+)
 
 // Auto reads from Primary and switches to Fallback for good when Primary has
 // never seen a container although some are running, as when the daemon's
@@ -18,8 +20,9 @@ type Auto struct {
 	Primary, Fallback Source
 
 	fallen bool
-	proven bool // the primary has delivered data at least once
-	misses int  // empty samples so far
+	proven bool      // the primary has delivered data at least once
+	misses int       // empty samples so far
+	since  time.Time // the first empty sample
 }
 
 // Fallen reports whether the fallback is in use.
@@ -40,7 +43,10 @@ func (a *Auto) Sample(now time.Time, targets []sample.Target) (sample.Host, map[
 			return host, metrics
 		}
 	}
-	if a.misses++; a.misses < autoMisses {
+	if a.misses++; a.misses == 1 {
+		a.since = now
+	}
+	if a.misses < autoMisses || now.Sub(a.since) < autoGrace {
 		return host, metrics
 	}
 	a.fallen = true

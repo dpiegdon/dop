@@ -212,6 +212,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case SnapshotMsg:
 		m.snap = table.Snapshot(msg)
 		m.observe()
+		// The container table records history from every snapshot.
+		if c := m.bases[viewContainers]; c != m.top() {
+			c.refresh(m)
+		}
 		m.top().refresh(m)
 	case tea.KeyMsg:
 		// Keys typed or pasted quickly arrive as one message. An earlier

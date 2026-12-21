@@ -94,6 +94,8 @@ does `esc` in a top-level view.
 | details | `enter`, `→` | follow the link at the cursor (lines marked `→`) |
 | details | `I` | raw inspect JSON |
 | container details | `e` | show or mask environment values |
+| logs | `f` | pause or resume following |
+| logs | `G`, `End` | newest line, and follow |
 
 Filters are case-insensitive substrings: containers match on name, project
 and image; processes on command line, or exactly on PID; networks and
@@ -104,8 +106,8 @@ volumes on name, driver and project; images on their tags.
 Rows are compose projects, their services with more than one container
 (`web ×2`), and containers. Containers without a project are under
 `(standalone)`, last. Group rows sum their visible containers and carry
-their `T` and `!` markers. Columns that
-do not fit the terminal are dropped, least important first.
+their `T` and `!` markers. Columns that do not fit the terminal are dropped,
+least important first.
 
 | Column | Content |
 |---|---|
@@ -185,7 +187,9 @@ network connects and disconnects; volume and image changes.
 
 Tasks are tracked with [gittoc](https://github.com/dpiegdon/gittoc): `git toc list`.
 
-    go vet ./... && go test ./...
+    make check      # golangci-lint (.golangci.yml) and go test -race
+    make fmt        # gofmt and goimports
+    make build      # static ./dop
 
 `cmd/dopfake` serves a fake Docker daemon with a fake cgroup and proc tree,
 for development without Docker:

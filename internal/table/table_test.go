@@ -249,3 +249,23 @@ func TestPad(t *testing.T) {
 		t.Errorf("right align: %q", got)
 	}
 }
+
+func TestContainerNamesAreCleaned(t *testing.T) {
+	c := &docker.Container{ID: "a", Name: "x\x1b[2J", State: "running", Labels: map[string]string{
+		docker.LabelProject: "evil\x1b[31m", docker.LabelService: "svc\x07",
+	}}
+	rows := Build(Snapshot{Entries: []Entry{{C: c}}}, Options{})
+	if len(rows) == 0 {
+		t.Fatal("no rows")
+	}
+	for i := range rows {
+		cells := Format(&rows[i], time.Time{})
+		for _, cell := range cells.Grid(false, nil) {
+			for _, span := range cell {
+				if strings.ContainsAny(span.Text, "\x1b\x07") {
+					t.Errorf("control characters reach the output: %q", span.Text)
+				}
+			}
+		}
+	}
+}

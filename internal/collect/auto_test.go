@@ -29,11 +29,15 @@ func TestAutoFallsBackWhenPrimarySeesNothing(t *testing.T) {
 	one := []sample.Target{{ID: "a"}}
 
 	a.Sample(time.Time{}, nil) // nothing running proves nothing
-	if _, m := a.Sample(time.Time{}, one); m["a"].OK || a.Fallen() {
+	start := time.Unix(100, 0)
+	if _, m := a.Sample(start, one); m["a"].OK || a.Fallen() {
 		t.Fatal("a single empty sample must not switch yet")
 	}
-	if _, m := a.Sample(time.Time{}, one); !m["a"].OK || !a.Fallen() {
-		t.Fatal("the second empty sample must switch to the fallback")
+	if a.Sample(start.Add(10*time.Millisecond), one); a.Fallen() {
+		t.Fatal("empty samples in quick succession must not switch")
+	}
+	if _, m := a.Sample(start.Add(autoGrace), one); !m["a"].OK || !a.Fallen() {
+		t.Fatal("an empty sample after the grace period must switch to the fallback")
 	}
 	before := primary.calls
 	a.Sample(time.Time{}, one)
