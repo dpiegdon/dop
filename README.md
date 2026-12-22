@@ -31,7 +31,7 @@ Metadata and events come from the Docker API. Metrics come from one of:
 | `cgroup`: cgroup v2 tree and `/proc` | default | |
 | `api`: Docker stats API | `tcp://` host, or no container's cgroup is readable (rootless Docker, Docker Desktop) | host usage, OOM counts, bridge traffic; per process: CPU, I/O, in-container PID, user name |
 
-`-source` forces one. With `api` the title shows `(stats API)`. `tcp://` is
+`--source` forces one. With `api` the title shows `(stats API)`. `tcp://` is
 plain HTTP unless `DOCKER_TLS_VERIFY` (TLS, server verified) or only
 `DOCKER_CERT_PATH` (TLS, server not verified) is set. `DOCKER_CERT_PATH`,
 default `~/.docker`, holds `ca.pem`, `cert.pem` and `key.pem`.
@@ -46,26 +46,32 @@ traffic of containers on several networks.
 
     dop                      interactive
     dop -b -n 1              print the container table once
-    dop -b -n 1 -json        the same as JSON
+    dop -bjn 1               the same as JSON
     dop -b -n 1 -c NAME      print the processes of one container
 
-| Flag | Meaning |
+| Option | Meaning |
 |---|---|
-| `-host ADDR` | `unix://PATH` or `tcp://HOST:PORT`; default `$DOCKER_HOST`, then `unix:///var/run/docker.sock` |
-| `-source S` | `auto` (default), `cgroup` or `api` |
-| `-d DURATION` | delay between updates, at least `100ms` (default `1s`) |
-| `-s KEY` | sort containers by `name` (default), `cpu`, `mem`, `net`, `disk` or `pids` |
-| `-r` | reverse the sort order |
-| `-o` | only running containers |
-| `-f TEXT` | only containers whose name, project or image contains TEXT |
-| `-flat` | no grouping by compose project |
-| `-b` | batch mode: plain text to stdout, first output after one delay |
-| `-n N` | batch: stop after N updates (default: run until interrupted) |
-| `-json` | batch: one JSON document per line; containers as a flat list with their published ports and [totals](#totals), unknown values omitted |
-| `-c NAME` | batch: processes of one container, by name or ID prefix |
-| `-mouse=false` | no mouse support; also with `DOP_MOUSE` set to `off`, `0`, `false` or `no` |
-| `-version` | print the version |
-| `-cgroup-root DIR`, `-proc-root DIR` | where cgroup v2 and proc are mounted (default `/sys/fs/cgroup`, `/proc`) |
+| `-H`, `--host ADDR` | `unix://PATH` or `tcp://HOST:PORT`; default `$DOCKER_HOST`, then `unix:///var/run/docker.sock` |
+| `-d`, `--delay DURATION` | delay between updates, at least `100ms` (default `1s`) |
+| `-s`, `--sort KEY` | sort containers by `name` (default), `cpu`, `mem`, `net`, `disk` or `pids` |
+| `-r`, `--reverse` | reverse the sort order |
+| `-o`, `--running` | only running containers |
+| `-f`, `--filter TEXT` | only containers whose name, project or image contains TEXT |
+| `-F`, `--flat` | no grouping by compose project |
+| `-b`, `--batch` | batch mode: plain text to stdout, first output after one delay |
+| `-n`, `--iterations N` | batch: stop after N updates (default: run until interrupted) |
+| `-j`, `--json` | batch: one JSON document per line; containers as a flat list with their published ports and [totals](#totals), unknown values omitted |
+| `-c`, `--container NAME` | batch: processes of one container, by name or ID prefix |
+| `-M`, `--no-mouse` | no mouse support; also with `DOP_MOUSE` set to `off`, `0`, `false` or `no` |
+| `-v`, `--version` | print the version |
+| `-h`, `--help` | list the options |
+
+For development, long form only:
+
+| Option | Meaning |
+|---|---|
+| `--source S` | metrics source: `auto` (default), `cgroup` or `api` |
+| `--cgroup-root DIR`, `--proc-root DIR` | where cgroup v2 and proc are mounted (default `/sys/fs/cgroup`, `/proc`) |
 
 ## Keys
 
@@ -188,7 +194,7 @@ the switch counts from its start. Processes and network members first shown
 after the switch count from then. Processes from the `api` source have no
 totals.
 
-`-json` output always carries the totals since start: `cpu_seconds`,
+`--json` output always carries the totals since start: `cpu_seconds`,
 `net_rx_bytes`, `net_tx_bytes`, `disk_read_bytes`, `disk_write_bytes`.
 
 ## Processes

@@ -6,6 +6,7 @@ require (
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/mattn/go-runewidth v0.0.33
+	github.com/spf13/pflag v1.1.0
 )
 
 require (

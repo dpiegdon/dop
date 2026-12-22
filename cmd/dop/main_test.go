@@ -109,3 +109,38 @@ func TestMouseDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestParseArgs(t *testing.T) {
+	o, err := parseArgs([]string{"-bjn", "3", "--sort=cpu", "-r", "-H", "tcp://h:1", "--delay", "2s", "-f", "web", "-oF"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !o.batch || !o.json || o.iterations != 3 || o.sortBy != "cpu" || !o.reverse || o.host != "tcp://h:1" ||
+		o.interval != 2*time.Second || o.filter != "web" || !o.running || !o.flat || !o.mouse {
+		t.Errorf("parsed %+v", o)
+	}
+	for _, line := range []string{"-v, --version", "-H, --host", "    --cgroup-root", "    --proc-root", "    --source"} {
+		if !strings.Contains(usageText, line) {
+			t.Errorf("usage lacks %q", line)
+		}
+	}
+	for _, args := range [][]string{{"-v"}, {"--version"}} {
+		if o, err := parseArgs(args, true); err != nil || !o.version {
+			t.Errorf("%v: %+v, %v", args, o, err)
+		}
+	}
+	if o, _ := parseArgs([]string{"--no-mouse"}, true); o.mouse {
+		t.Error("--no-mouse must turn the mouse off")
+	}
+	if o, _ := parseArgs(nil, false); o.mouse {
+		t.Error("the mouse must stay off when the environment turns it off")
+	}
+	for _, args := range [][]string{
+		{"-version"}, {"-json"}, {"--j"}, {"-n", "1"}, {"-j"}, {"-b", "-n", "-1"}, {"-b", "-j", "-c", "x"},
+		{"-d", "10ms"}, {"extra"}, {"--bogus"}, {"-x"},
+	} {
+		if _, err := parseArgs(args, true); err == nil {
+			t.Errorf("%v must be an error", args)
+		}
+	}
+}

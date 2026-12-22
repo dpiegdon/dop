@@ -5,8 +5,8 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/spf13/pflag"
 
 	"github.com/dpiegdon/dop/internal/batch"
 	"github.com/dpiegdon/dop/internal/collect"
@@ -35,56 +36,117 @@ func main() {
 	}
 }
 
+const usageText = `Usage: dop [options]
+
+  -H, --host ADDR         Docker daemon: unix://PATH or tcp://HOST:PORT
+                          (default $DOCKER_HOST, then ` + docker.DefaultHost + `)
+  -d, --delay DURATION    delay between updates, at least 100ms (default 1s)
+  -s, --sort KEY          sort by name (default), cpu, mem, net, disk or pids
+  -r, --reverse           reverse the sort order
+  -o, --running           only running containers
+  -f, --filter TEXT       only containers whose name, project or image
+                          contains TEXT
+  -F, --flat              no grouping by compose project
+  -b, --batch             batch mode: plain text to stdout
+  -n, --iterations N      batch: stop after N updates
+  -j, --json              batch: one JSON document per update
+  -c, --container NAME    batch: processes of one container, by name or ID
+                          prefix
+  -M, --no-mouse          no mouse support; also with $DOP_MOUSE set to off,
+                          0, false or no
+  -v, --version           print the version
+  -h, --help              print this help
+
+For development:
+      --source S          metrics source: auto (default), cgroup or api
+      --cgroup-root DIR   cgroup v2 mount point (default /sys/fs/cgroup)
+      --proc-root DIR     proc mount point (default /proc)
+`
+
+// options are the parsed command line.
+type options struct {
+	host                 string
+	interval             time.Duration
+	batch, json          bool
+	iterations           int
+	procsOf              string
+	sortBy               string
+	reverse, flat        bool
+	running              bool
+	filter               string
+	source               string
+	cgroupRoot, procRoot string
+	mouse                bool
+	version, help        bool
+}
+
+// parseArgs parses the command line without the program name. Options
+// needed only for development have no short form.
+func parseArgs(args []string, mouse bool) (o options, err error) {
+	fs := pflag.NewFlagSet("dop", pflag.ContinueOnError)
+	fs.SortFlags = false
+	fs.SetOutput(io.Discard)
+	fs.StringVarP(&o.host, "host", "H", "", "")
+	fs.DurationVarP(&o.interval, "delay", "d", time.Second, "")
+	fs.StringVarP(&o.sortBy, "sort", "s", "name", "")
+	fs.BoolVarP(&o.reverse, "reverse", "r", false, "")
+	fs.BoolVarP(&o.running, "running", "o", false, "")
+	fs.StringVarP(&o.filter, "filter", "f", "", "")
+	fs.BoolVarP(&o.flat, "flat", "F", false, "")
+	fs.BoolVarP(&o.batch, "batch", "b", false, "")
+	fs.IntVarP(&o.iterations, "iterations", "n", 0, "")
+	fs.BoolVarP(&o.json, "json", "j", false, "")
+	fs.StringVarP(&o.procsOf, "container", "c", "", "")
+	noMouse := fs.BoolP("no-mouse", "M", false, "")
+	fs.BoolVarP(&o.version, "version", "v", false, "")
+	fs.BoolVarP(&o.help, "help", "h", false, "")
+	fs.StringVar(&o.source, "source", "auto", "")
+	fs.StringVar(&o.cgroupRoot, "cgroup-root", "", "")
+	fs.StringVar(&o.procRoot, "proc-root", "", "")
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	o.mouse = mouse && !*noMouse
+	switch {
+	case o.help || o.version:
+	case fs.NArg() > 0:
+		err = fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	case o.interval < 100*time.Millisecond:
+		err = errors.New("the delay must be at least 100ms")
+	case (o.json || o.procsOf != "" || o.iterations != 0) && !o.batch:
+		err = errors.New("-n, -j and -c need batch mode (-b)")
+	case o.iterations < 0:
+		err = errors.New("-n must not be negative")
+	case o.json && o.procsOf != "":
+		err = errors.New("-j and -c cannot be combined")
+	}
+	return o, err
+}
+
 func run() error {
-	var (
-		host       = flag.String("host", "", "Docker daemon: unix://PATH or tcp://HOST:PORT (default $DOCKER_HOST or "+docker.DefaultHost+")")
-		interval   = flag.Duration("d", time.Second, "delay between updates")
-		batchMode  = flag.Bool("b", false, "batch mode: print plain text instead of the interactive UI")
-		iterations = flag.Int("n", 0, "batch mode: stop after this many updates (0 = run until interrupted)")
-		jsonOut    = flag.Bool("json", false, "batch mode: print one JSON document per update")
-		procsOf    = flag.String("c", "", "batch mode: list the processes of this container (name or ID prefix) instead of the container table")
-		sortBy     = flag.String("s", "name", "sort by: name, cpu, mem, net, disk, pids")
-		reverse    = flag.Bool("r", false, "reverse the sort order")
-		flat       = flag.Bool("flat", false, "do not group containers by compose project")
-		running    = flag.Bool("o", false, "show only running containers")
-		filter     = flag.String("f", "", "show only containers whose name, project or image contains this text")
-		source     = flag.String("source", "auto", "where metrics come from: cgroup (local cgroup v2 tree), api (Docker stats API), or auto")
-		cgroupRoot = flag.String("cgroup-root", "", "cgroup v2 mount point (default /sys/fs/cgroup)")
-		procRoot   = flag.String("proc-root", "", "proc mount point (default /proc)")
-	)
-	mouse := flag.Bool("mouse", mouseDefault(os.Getenv("DOP_MOUSE")), "mouse support; default off if $DOP_MOUSE is off, 0, false or no")
-	showVersion := flag.Bool("version", false, "print the version and exit")
-	flag.Parse()
-	if *showVersion {
+	o, err := parseArgs(os.Args[1:], mouseDefault(os.Getenv("DOP_MOUSE")))
+	if err != nil {
+		return fmt.Errorf("%w (see dop --help)", err)
+	}
+	if o.help {
+		fmt.Print(usageText)
+		return nil
+	}
+	if o.version {
 		fmt.Println("dop", version)
 		return nil
 	}
-	if flag.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", flag.Arg(0))
-	}
-	if *interval < 100*time.Millisecond {
-		return errors.New("delay must be at least 100ms")
-	}
-	if (*jsonOut || *procsOf != "" || *iterations != 0) && !*batchMode {
-		return errors.New("-n, -json and -c need batch mode (-b)")
-	}
-	if *iterations < 0 {
-		return errors.New("-n must not be negative")
-	}
-	if *jsonOut && *procsOf != "" {
-		return errors.New("-json and -c cannot be combined")
-	}
-	key, ok := table.ParseSortKey(*sortBy)
+	key, ok := table.ParseSortKey(o.sortBy)
 	if !ok {
-		return fmt.Errorf("unknown sort key %q", *sortBy)
+		return fmt.Errorf("unknown sort key %q", o.sortBy)
 	}
-	opts := table.Options{Sort: key, Reverse: *reverse, Flat: *flat, RunningOnly: *running, Filter: *filter}
+	opts := table.Options{Sort: key, Reverse: o.reverse, Flat: o.flat, RunningOnly: o.running, Filter: o.filter}
 
-	client, err := docker.NewClient(*host)
+	client, err := docker.NewClient(o.host)
 	if err != nil {
 		return err
 	}
-	metrics, err := newSource(*source, client, sample.Config{CgroupRoot: *cgroupRoot, ProcRoot: *procRoot})
+	metrics, err := newSource(o.source, client, sample.Config{CgroupRoot: o.cgroupRoot, ProcRoot: o.procRoot})
 	if err != nil {
 		return err
 	}
@@ -99,8 +161,8 @@ func run() error {
 	go store.Run(ctx)
 
 	collector := collect.New(store, metrics)
-	if *batchMode {
-		return runBatch(ctx, collector, store, *interval, *iterations, opts, *jsonOut, *procsOf)
+	if o.batch {
+		return runBatch(ctx, collector, store, o.interval, o.iterations, opts, o.json, o.procsOf)
 	}
 
 	deps := ui.Deps{
@@ -121,11 +183,11 @@ func run() error {
 		},
 	}
 	options := []tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}
-	if *mouse {
+	if o.mouse {
 		options = append(options, tea.WithMouseCellMotion())
 	}
 	program := tea.NewProgram(ui.New(opts, deps), options...)
-	go collector.Run(ctx, *interval, func(s table.Snapshot) { program.Send(ui.SnapshotMsg(s)) })
+	go collector.Run(ctx, o.interval, func(s table.Snapshot) { program.Send(ui.SnapshotMsg(s)) })
 	_, err = program.Run()
 	if ctx.Err() != nil {
 		return nil // interrupted by a signal
