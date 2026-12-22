@@ -138,7 +138,7 @@ func (s *detail) title(*Model) string {
 func (s *detail) header(*Model) string { return "" }
 
 func (s *detail) help(*Model) string {
-	h := "? help  ↑↓ move  enter follow  / search  n next  i json  q back"
+	h := "? help  ↑↓ move  enter follow→links  / search  n next  i json  q back"
 	switch s.kind {
 	case docker.KindContainer:
 		h += "  e env"
