@@ -159,7 +159,7 @@ mark hidden columns on that side. The process and resource tables scroll the sam
 | MEM/LIMIT | usage against the memory limit; `!`: OOM kills since the container started, or since `c` |
 | NET rx/tx | bytes/s over all interfaces but `lo`; `host` in host network mode |
 | DISK r/w | bytes/s read and written |
-| PSI | [pressure](#memory-and-pressure): the highest `some` 10 s average of CPU, memory and I/O; yellow from 10 %, red from 40 %; empty when 0 or unknown. Groups: the highest of their containers |
+| PSI | [pressure](#memory-and-pressure): the highest `some` 10 s average of CPU, memory and I/O; yellow from 10 %, red from 40 %, a dim `0%` when there is none; empty when the kernel provides no pressure data. Groups: the highest of their containers |
 | PIDS | tasks, with the limit if one is set |
 | PUB | host ports reachable from other hosts: published, not on loopback only. Groups: the sum |
 

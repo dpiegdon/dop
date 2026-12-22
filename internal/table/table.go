@@ -138,6 +138,8 @@ type Row struct {
 	// Pressure is the highest 10 s average of the three PSI resources in
 	// percent, 0 if unknown; for group rows the maximum of their members.
 	Pressure float64
+	// PressureOK says that pressure is known, for group rows of any member.
+	PressureOK bool
 	// Mode is what the CPU, NET and DISK cells show; Amounts are their
 	// values in a totals mode, summed for group rows.
 	Mode    Mode
@@ -175,6 +177,7 @@ func (n *node) include(e *Entry, a Amounts) {
 	n.row.Published += e.C.Published()
 	add(&n.row.Metrics, e.M)
 	n.row.Pressure = max(n.row.Pressure, e.M.PSI.Highest())
+	n.row.PressureOK = n.row.PressureOK || e.M.PSI.Known()
 	n.row.Amounts.add(a)
 }
 
@@ -235,7 +238,7 @@ func Build(snap Snapshot, opts Options) []Row {
 		}
 		leaf := &node{row: Row{
 			Kind: RowContainer, Key: "c:" + c.ID, Group: key, Name: c.Name, Container: c, Metrics: e.M,
-			Pressure: e.M.PSI.Highest(), Published: c.Published(), Mode: mode, Amounts: amounts,
+			Pressure: e.M.PSI.Highest(), PressureOK: e.M.PSI.Known(), Published: c.Published(), Mode: mode, Amounts: amounts,
 		}}
 		if opts.Flat {
 			flat = append(flat, leaf.row)

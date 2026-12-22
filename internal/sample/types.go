@@ -120,6 +120,11 @@ type Stall struct {
 	TotalUsec            uint64
 }
 
+// Known reports whether any of the three resources has a Some line.
+func (p *PSI) Known() bool {
+	return p.CPU.Some.OK || p.Memory.Some.OK || p.IO.Some.OK
+}
+
 // Highest returns the largest Some.Avg10 of the three resources, 0 if none
 // is known.
 func (p *PSI) Highest() float64 {

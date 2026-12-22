@@ -17,7 +17,7 @@ type Cells struct {
 	CPU, CPULimit    string
 	Mem, MemLimit    string
 	Net, Disk, Pids  string
-	PSI              string // highest pressure, "" for none or unknown
+	PSI              string // highest pressure, "" if unknown
 	PSIStyle         Style
 	Published        string  // reachable host ports, "" for none
 	CPUFrac, MemFrac float64 // usage as a fraction of the limit, -1 without one
@@ -82,6 +82,8 @@ func Format(r *Row, now time.Time) Cells {
 	c.Pids = fmt.Sprint(m.Pids)
 	if p := math.Round(r.Pressure); p > 0 {
 		c.PSI, c.PSIStyle = fmt.Sprintf("%.0f%%", p), PressureStyle(p)
+	} else if r.PressureOK {
+		c.PSI, c.PSIStyle = "0%", Dim
 	}
 	c.Throttled = m.Throttled > 0
 	c.OOM = m.OOMKills > 0

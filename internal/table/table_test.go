@@ -366,7 +366,7 @@ func TestPressureColumn(t *testing.T) {
 			got[rows[i].Name] = cells.Grid(true, nil)[col][0]
 		}
 		for name, want := range map[string]Span{
-			"idle": {}, "low": {"9%", Plain}, "warn": {"10%", Warn}, "bad": {"40%", Bad}, "full": {"100%", Bad}, "unknown": {},
+			"idle": {"0%", Dim}, "low": {"9%", Plain}, "warn": {"10%", Warn}, "bad": {"40%", Bad}, "full": {"100%", Bad}, "unknown": {},
 			"p": {"10%", Warn}, "q": {"100%", Bad},
 		} {
 			if got[name] != want {
