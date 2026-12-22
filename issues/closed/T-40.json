@@ -9,5 +9,5 @@
   "owner": "claude",
   "priority": 2,
   "title": "Harden reads below a container's root (sysfs MAC lookup, passwd)",
-  "updated_at": "2026-12-22T20:36:04+00:00"
+  "updated_at": "2026-12-22T20:38:48+00:00"
 }
