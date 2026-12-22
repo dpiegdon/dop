@@ -41,6 +41,7 @@ type container struct {
 	// Instantaneous values from the last step, valid while running.
 	CPUNow, MemNow float64
 	PidsNow        uint64
+	psi            [3]pressure // in the order of pressureFiles
 
 	startOffset int     // ticks from Started to init's start time
 	phase       float64 // offsets the sine waves so containers differ
@@ -92,6 +93,8 @@ func newSim(d *fakedocker.Daemon, now time.Time) *sim {
 			c.Pid = s.allocPid()
 			// Counters start out consistent with the uptime.
 			c.advance(c.Up.Seconds(), c.clampCPU(c.CPU))
+			c.CPUNow, c.MemNow = c.clampCPU(c.CPU), c.Mem
+			c.stepPressure(c.Up.Seconds())
 			s.addTraffic(c, c.c.RxBytes, c.c.TxBytes, c.c.RxPk, c.c.TxPk)
 		}
 		s.containers = append(s.containers, c)
@@ -228,6 +231,7 @@ func (s *sim) step(now time.Time) (gone []stopped) {
 		}
 		before := c.c
 		c.advance(dt, c.CPUNow)
+		c.stepPressure(dt)
 		s.addTraffic(c, c.c.RxBytes-before.RxBytes, c.c.TxBytes-before.TxBytes,
 			c.c.RxPk-before.RxPk, c.c.TxPk-before.TxPk)
 		s.publishStats(c, now)
@@ -282,6 +286,7 @@ func (s *sim) lifecycle(c *container, now time.Time) []int {
 		c.Restarts++
 		c.Pid = s.allocPid()
 		c.c = counters{}
+		c.psi = [3]pressure{}
 		// The networks are connected before the process starts.
 		s.emitNetworks(c, "connect")
 		s.d.Set(c.docker(), "start")

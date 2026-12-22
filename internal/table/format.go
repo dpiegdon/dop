@@ -2,6 +2,7 @@ package table
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ type Cells struct {
 	CPU, CPULimit    string
 	Mem, MemLimit    string
 	Net, Disk, Pids  string
+	PSI              string // highest pressure, "" for none or unknown
+	PSIStyle         Style
 	Published        string  // reachable host ports, "" for none
 	CPUFrac, MemFrac float64 // usage as a fraction of the limit, -1 without one
 	Throttled, OOM   bool
@@ -77,6 +80,9 @@ func Format(r *Row, now time.Time) Cells {
 	}
 	c.Mem = Bytes(float64(m.MemUsage))
 	c.Pids = fmt.Sprint(m.Pids)
+	if p := math.Round(r.Pressure); p > 0 {
+		c.PSI, c.PSIStyle = fmt.Sprintf("%.0f%%", p), PressureStyle(p)
+	}
 	c.Throttled = m.Throttled > 0
 	c.OOM = m.OOMKills > 0
 	if r.Kind == RowGroup {
@@ -175,6 +181,17 @@ func Bytes(v float64) string {
 	return "huge"
 }
 
+// PressureStyle returns the style of a PSI average in percent.
+func PressureStyle(percent float64) Style {
+	switch {
+	case percent >= 40:
+		return Bad
+	case percent >= 10:
+		return Warn
+	}
+	return Plain
+}
+
 func trimFloat(f float64) string {
 	s := strings.TrimRight(fmt.Sprintf("%.2f", f), "0")
 	return strings.TrimSuffix(s, ".")
@@ -231,11 +248,12 @@ func ContainerColsFor(mode Mode) []Col {
 		{Title: "HEALTH", Width: 9, Prio: 1},
 		{Title: cpu, Width: 6, Right: true},
 		{Title: "CPU/LIMIT", Width: 13, Prio: 2},
-		{Title: "HISTORY", Width: SparkWidth, Prio: 7},
+		{Title: "HISTORY", Width: SparkWidth, Prio: 8},
 		{Title: "MEM", Width: 6, Right: true},
 		{Title: "MEM/LIMIT", Width: 13, Prio: 3},
 		{Title: "NET rx/tx", Width: 11, Right: true, Prio: 5},
 		{Title: "DISK r/w", Width: 11, Right: true, Prio: 6},
+		{Title: "PSI", Width: 4, Right: true, Prio: 7},
 		{Title: "PIDS", Width: 7, Right: true, Prio: 4},
 		{Title: "PUB", Width: 3, Right: true, Prio: 4},
 	}
@@ -261,6 +279,7 @@ func (c *Cells) Grid(bars bool, history []float64) []Cell {
 		limitCell(bars, c.MemFrac, c.MemLimit, memFlag),
 		unknownDim(c.Net),
 		Text(c.Disk),
+		Styled(c.PSI, c.PSIStyle),
 		Text(c.Pids),
 		Styled(c.Published, Warn),
 	}

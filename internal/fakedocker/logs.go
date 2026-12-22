@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -83,11 +84,18 @@ func (d *Daemon) serveLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	since, err := parseSince(query.Get("since"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "invalid value for \"since\": " + err.Error()})
+		return
+	}
+
 	// Read the stop count before the state, to notice a stop in between.
 	d.logs.mu.Lock()
 	l := d.logs.container(id)
 	stops := l.stops
 	pos := l.dropped
+	// As in the daemon, anything but a number means all.
 	if tail, err := strconv.Atoi(query.Get("tail")); err == nil && tail >= 0 {
 		pos += max(len(l.lines)-tail, 0)
 	}
@@ -117,6 +125,9 @@ func (d *Daemon) serveLogs(w http.ResponseWriter, r *http.Request) {
 		d.logs.mu.Unlock()
 
 		for _, line := range lines {
+			if line.at.Before(since) {
+				continue
+			}
 			text := line.text
 			if timestamps {
 				text = line.at.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") + " " + text
@@ -140,6 +151,21 @@ func (d *Daemon) serveLogs(w http.ResponseWriter, r *http.Request) {
 		case <-changed:
 		}
 	}
+}
+
+// parseSince parses Unix seconds with an optional fraction; "" is the zero
+// time.
+func parseSince(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	whole, frac, _ := strings.Cut(s, ".")
+	sec, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil {
+		return time.Time{}, err
+	}
+	nsec, err := strconv.ParseInt((frac + "000000000")[:9], 10, 64)
+	return time.Unix(sec, nsec), err
 }
 
 // frame wraps payload the way the daemon multiplexes stdout (1) and

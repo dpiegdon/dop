@@ -7,7 +7,7 @@ import (
 )
 
 // logBacklog is how many log entries a container has at program start.
-const logBacklog = 40
+const logBacklog = 600
 
 // logEntry is what a container logs at once.
 type logEntry struct {
@@ -19,7 +19,7 @@ type logEntry struct {
 func (s *sim) seedLogs(c *container, now time.Time) {
 	last := now
 	if c.State != "running" {
-		last = c.Started.Add(time.Minute)
+		last = c.Started.Add(20 * time.Minute)
 	}
 	for i := logBacklog; i > 0; i-- {
 		s.log(c, last.Add(-time.Duration(i)*logInterval(c)))

@@ -111,8 +111,13 @@ var (
 		table.Hue + 5: lipgloss.NewStyle().Foreground(lipgloss.Color("10")),
 		table.Hue + 6: lipgloss.NewStyle().Foreground(lipgloss.Color("13")),
 		table.Hue + 7: lipgloss.NewStyle().Foreground(lipgloss.Color("12")),
+
+		styleMatch: lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("3")),
 	}
 )
+
+// styleMatch marks search matches, in addition to the styles of table.
+const styleMatch = table.Hue + table.NumHues
 
 func styled(st table.Style, s string) string { return styles[st].Render(s) }
 
@@ -616,11 +621,16 @@ func (f *filter) key(msg tea.KeyMsg) bool {
 	return true
 }
 
+// prompt is the input line while typing.
+func (f *filter) prompt(name string) string {
+	return name + ": " + f.text + "█   (enter keep, esc clear)"
+}
+
 // help prefixes the key hints with the filter's state.
 func (f *filter) help(hints string) string {
 	switch {
 	case f.typing:
-		return "filter: " + f.text + "█   (enter keep, esc clear)"
+		return f.prompt("filter")
 	case f.text != "":
 		return "filter: " + f.text + " (esc clears)   " + hints
 	}

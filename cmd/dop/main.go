@@ -41,7 +41,8 @@ const usageText = `Usage: dop [options]
   -H, --host ADDR         Docker daemon: unix://PATH or tcp://HOST:PORT
                           (default $DOCKER_HOST, then ` + docker.DefaultHost + `)
   -d, --delay DURATION    delay between updates, at least 100ms (default 1s)
-  -s, --sort KEY          sort by name (default), cpu, mem, net, disk or pids
+  -s, --sort KEY          sort by name (default), cpu, mem, net, disk, psi or
+                          pids
   -r, --reverse           reverse the sort order
   -o, --running           only running containers
   -f, --filter TEXT       only containers whose name, project or image

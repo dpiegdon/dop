@@ -17,13 +17,14 @@ const (
 	ProcCPU ProcSort = iota
 	ProcMem
 	ProcPID
-	ProcIO
+	ProcRead
+	ProcWrite
 	ProcName
 	numProcSorts
 )
 
 func (k ProcSort) String() string {
-	return [...]string{"cpu", "mem", "pid", "io", "name"}[k]
+	return [...]string{"cpu", "mem", "pid", "read", "write", "name"}[k]
 }
 
 // Title returns the title of the column k sorts by, in mode.
@@ -31,10 +32,12 @@ func (k ProcSort) Title(mode Mode) string {
 	switch {
 	case mode != Rates && k == ProcCPU:
 		return cpuTimeTitle
-	case mode != Rates && k == ProcIO:
+	case mode != Rates && k == ProcRead:
+		return "READ"
+	case mode != Rates && k == ProcWrite:
 		return "WRITE"
 	}
-	return [...]string{"CPU%", "RSS", "PID", "WRITE/s", "COMMAND"}[k]
+	return [...]string{"CPU%", "RSS", "PID", "READ/s", "WRITE/s", "COMMAND"}[k]
 }
 
 // Next returns the key after k, wrapping around.
@@ -186,8 +189,10 @@ func compareProcs(a, b *sample.Process, key ProcSort, mode Mode, amounts map[*sa
 		switch key {
 		case ProcCPU:
 			return cmp.Compare(y.CPU, x.CPU)
-		case ProcIO:
-			return cmp.Compare(y.DiskRead+y.DiskWrite, x.DiskRead+x.DiskWrite)
+		case ProcRead:
+			return cmp.Compare(y.DiskRead, x.DiskRead)
+		case ProcWrite:
+			return cmp.Compare(y.DiskWrite, x.DiskWrite)
 		}
 	}
 	switch key {
@@ -197,8 +202,10 @@ func compareProcs(a, b *sample.Process, key ProcSort, mode Mode, amounts map[*sa
 		return cmp.Compare(b.RSS, a.RSS)
 	case ProcPID:
 		return cmp.Compare(a.Pid, b.Pid)
-	case ProcIO:
-		return cmp.Compare(b.ReadRate+b.WriteRate, a.ReadRate+a.WriteRate)
+	case ProcRead:
+		return cmp.Compare(b.ReadRate, a.ReadRate)
+	case ProcWrite:
+		return cmp.Compare(b.WriteRate, a.WriteRate)
 	case ProcName:
 		return cmp.Compare(procCommand(a), procCommand(b))
 	}
@@ -223,8 +230,8 @@ func ProcColsFor(mode Mode) []Col {
 		{Title: "RSS", Width: 6, Right: true},
 		{Title: "THR", Width: 4, Right: true, Prio: 5},
 		{Title: read, Width: 7, Right: true, Prio: 6},
-		{Title: write, Width: 7, Right: true, Prio: 6},
-		{Title: "COMMAND", Width: 19, Flex: true},
+		{Title: write, Width: 8, Right: true, Prio: 6},
+		{Title: "COMMAND", Width: 18, Flex: true},
 	}
 }
 

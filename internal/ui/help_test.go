@@ -56,7 +56,7 @@ func TestHelpFitsNarrowTerminal(t *testing.T) {
 
 func TestHintsStartWithTheirKey(t *testing.T) {
 	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 120, Height: 12}, snapshot(60, 30))
-	screens := []screen{m.top(), newProcs("solo"), newLogs("solo"), newDetail(docker.KindContainer, "solo"), &help{}, newNetworks()}
+	screens := []screen{m.top(), newProcs("solo"), newLogs("solo"), newDetail(docker.KindContainer, "solo"), &help{}, newNetworks(), newVolumes(), newImages()}
 	for _, s := range screens {
 		for _, item := range strings.Split(s.help(&m), "  ") {
 			key, desc, ok := strings.Cut(item, " ")

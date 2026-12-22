@@ -37,7 +37,7 @@ func TestProcSortCycle(t *testing.T) {
 		}
 		k = k.Next()
 	}
-	if got := strings.Join(names, " "); got != "cpu mem pid io name" || k != ProcCPU {
+	if got := strings.Join(names, " "); got != "cpu mem pid read write name" || k != ProcCPU {
 		t.Errorf("cycle %q ending at %s", got, k)
 	}
 }
@@ -60,8 +60,10 @@ func TestBuildProcsSort(t *testing.T) {
 		{ProcMem, true, []int{4, 1, 2, 3}},
 		{ProcPID, false, []int{1, 2, 3, 4}},
 		{ProcPID, true, []int{4, 3, 2, 1}},
-		{ProcIO, false, []int{1, 3, 2, 4}},
-		{ProcIO, true, []int{2, 4, 3, 1}},
+		{ProcRead, false, []int{3, 4, 1, 2}},
+		{ProcRead, true, []int{1, 2, 4, 3}},
+		{ProcWrite, false, []int{1, 2, 4, 3}},
+		{ProcWrite, true, []int{3, 4, 2, 1}},
 		{ProcName, false, []int{3, 2, 4, 1}},
 		{ProcName, true, []int{1, 2, 4, 3}},
 	}

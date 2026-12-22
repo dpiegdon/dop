@@ -29,9 +29,10 @@ type LogLine struct {
 
 // LogOptions control what Logs reads.
 type LogOptions struct {
-	Tail       int  // lines from before the call
-	TTY        bool // Container.TTY; decides the stream's format
-	Timestamps bool // set LogLine.Time
+	Tail       int       // lines from before the call; negative for all
+	Since      time.Time // leave out lines from before; zero for no limit
+	TTY        bool      // Container.TTY; decides the stream's format
+	Timestamps bool      // set LogLine.Time
 }
 
 // Logs passes the last lines of a container's log to emit, then new ones as
@@ -39,6 +40,12 @@ type LogOptions struct {
 func (c *Client) Logs(ctx context.Context, id string, opts LogOptions, emit func(LogLine)) error {
 	query := url.Values{
 		"follow": {"1"}, "stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(opts.Tail)},
+	}
+	if opts.Tail < 0 {
+		query.Set("tail", "all")
+	}
+	if !opts.Since.IsZero() {
+		query.Set("since", fmt.Sprintf("%d.%09d", opts.Since.Unix(), opts.Since.Nanosecond()))
 	}
 	if opts.Timestamps {
 		query.Set("timestamps", "1")

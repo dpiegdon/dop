@@ -369,3 +369,11 @@ func TestTotalsKeyOnOtherScreens(t *testing.T) {
 	m = send(m, key("a"))
 	wantView(t, m, "rx 1/s, tx 2/s on br-f0f0f0f0f0f0")
 }
+
+func TestSortByPressureColumn(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	s := m.top().(*containers)
+	if !s.sortBy("PSI") || s.opts.Sort != table.SortPSI || s.arrow() != "↓" {
+		t.Errorf("sorted by %s%s", s.opts.Sort, s.arrow())
+	}
+}

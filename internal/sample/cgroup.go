@@ -108,19 +108,26 @@ func (s *Sampler) readCgroup(dir string, m *Metrics, c *counters) bool {
 	memOK := false
 	if data, err := s.r.read(filepath.Join(dir, "memory.current")); err == nil {
 		memOK = true
-		m.MemUsage, _ = parseUint(data)
+		m.Memory.Current = parseValue(data)
+		m.MemUsage = m.Memory.Current.N
 	}
 	if !c.cpuOK && !memOK {
 		return false
 	}
-	if m.MemUsage > 0 {
-		if data, err := s.r.read(filepath.Join(dir, "memory.stat")); err == nil {
-			inactive, _ := keyedValue(data, "inactive_file")
-			if inactive >= m.MemUsage {
-				m.MemUsage = 0
-			} else {
-				m.MemUsage -= inactive
-			}
+	if data, err := s.r.read(filepath.Join(dir, "memory.stat")); err == nil {
+		parseMemoryStat(data, &m.Memory)
+		m.MemUsage -= min(m.Memory.InactiveFile.N, m.MemUsage)
+	}
+	if data, err := s.r.read(filepath.Join(dir, "memory.peak")); err == nil {
+		m.Memory.Peak = parseValue(data)
+	}
+	if data, err := s.r.read(filepath.Join(dir, "memory.swap.current")); err == nil {
+		m.Memory.Swap = parseValue(data)
+	}
+	if data, err := s.r.read(filepath.Join(dir, "memory.swap.max")); err == nil {
+		m.Memory.SwapLimit = parseValue(data)
+		if string(bytes.TrimSpace(data)) == "max" {
+			m.Memory.SwapLimit = Value{NoLimit, true}
 		}
 	}
 
@@ -131,7 +138,8 @@ func (s *Sampler) readCgroup(dir string, m *Metrics, c *counters) bool {
 		m.MemLimit = parseLimit(data)
 	}
 	if data, err := s.r.read(filepath.Join(dir, "memory.events")); err == nil {
-		m.OOMKills, _ = keyedValue(data, "oom_kill")
+		parseMemoryEvents(data, &m.Memory.Events)
+		m.OOMKills = m.Memory.Events.OOMKill.N
 	}
 	if data, err := s.r.read(filepath.Join(dir, "pids.current")); err == nil {
 		m.Pids, _ = parseUint(data)
@@ -143,8 +151,111 @@ func (s *Sampler) readCgroup(dir string, m *Metrics, c *counters) bool {
 		c.ioOK = true
 		c.rbytes, c.wbytes = parseIOStat(data)
 	}
+	m.PSI.CPU = s.readPressure(dir, "cpu.pressure")
+	m.PSI.Memory = s.readPressure(dir, "memory.pressure")
+	m.PSI.IO = s.readPressure(dir, "io.pressure")
 	m.OK = true
 	return true
+}
+
+// parseMemoryStat fills the values of mem that memory.stat holds.
+func parseMemoryStat(data []byte, mem *Memory) {
+	var parts Value // sum of the kernel memory kinds, for kernels without the total
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
+		k, v := nextField(line)
+		switch string(k) {
+		case "anon":
+			mem.Anon = parseValue(v)
+		case "file":
+			mem.File = parseValue(v)
+		case "active_file":
+			mem.ActiveFile = parseValue(v)
+		case "inactive_file":
+			mem.InactiveFile = parseValue(v)
+		case "shmem":
+			mem.Shmem = parseValue(v)
+		case "sock":
+			mem.Sock = parseValue(v)
+		case "kernel":
+			mem.Kernel = parseValue(v)
+		case "kernel_stack", "pagetables", "percpu", "slab":
+			if n := parseValue(v); n.OK {
+				parts = Value{parts.N + n.N, true}
+			}
+		}
+	}
+	if !mem.Kernel.OK {
+		mem.Kernel = parts
+	}
+}
+
+// parseMemoryEvents parses memory.events.
+func parseMemoryEvents(data []byte, ev *MemoryEvents) {
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
+		k, v := nextField(line)
+		switch string(k) {
+		case "low":
+			ev.Low = parseValue(v)
+		case "high":
+			ev.High = parseValue(v)
+		case "max":
+			ev.Max = parseValue(v)
+		case "oom":
+			ev.OOM = parseValue(v)
+		case "oom_kill":
+			ev.OOMKill = parseValue(v)
+		}
+	}
+}
+
+// readPressure reads a pressure file. Without PSI the file is missing or
+// reading it fails.
+func (s *Sampler) readPressure(dir, name string) Pressure {
+	data, err := s.r.read(filepath.Join(dir, name))
+	if err != nil {
+		return Pressure{}
+	}
+	return parsePressure(data)
+}
+
+// parsePressure parses the "some" and "full" lines of a pressure file.
+func parsePressure(data []byte) Pressure {
+	var p Pressure
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
+		k, rest := nextField(line)
+		switch string(k) {
+		case "some":
+			p.Some = parseStall(rest)
+		case "full":
+			p.Full = parseStall(rest)
+		}
+	}
+	return p
+}
+
+// parseStall parses "avg10=N avg60=N avg300=N total=N"; it is unknown
+// unless all four are valid.
+func parseStall(b []byte) Stall {
+	var st Stall
+	var ok10, ok60, ok300, okTotal bool
+	for f := range bytes.FieldsSeq(b) {
+		k, v, _ := bytes.Cut(f, []byte("="))
+		switch string(k) {
+		case "avg10":
+			st.Avg10, ok10 = parsePercent(v)
+		case "avg60":
+			st.Avg60, ok60 = parsePercent(v)
+		case "avg300":
+			st.Avg300, ok300 = parsePercent(v)
+		case "total":
+			st.TotalUsec, okTotal = parseUint(v)
+		}
+	}
+	if !ok10 || !ok60 || !ok300 || !okTotal {
+		return Stall{}
+	}
+	st.OK = true
+	return st
 }
 
 // parseCPUMax turns "QUOTA PERIOD" into cores; "max ..." or garbage is 0.

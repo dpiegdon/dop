@@ -64,6 +64,21 @@ func parseUint(b []byte) (uint64, bool) {
 	return n, true
 }
 
+// parseValue is parseUint with an unknown Value for anything invalid.
+func parseValue(b []byte) Value {
+	n, ok := parseUint(b)
+	return Value{n, ok}
+}
+
+// parsePercent parses a decimal fraction from 0 to 100.
+func parsePercent(b []byte) (float64, bool) {
+	f, err := strconv.ParseFloat(string(b), 64)
+	if err != nil || !(f >= 0 && f <= 100) {
+		return 0, false
+	}
+	return f, true
+}
+
 // parseLimit parses a cgroup limit file holding a number or "max".
 // "max" and garbage both mean no limit (0).
 func parseLimit(b []byte) uint64 {

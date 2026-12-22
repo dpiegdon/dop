@@ -275,6 +275,14 @@ func TestFirstSampleAndRates(t *testing.T) {
 		DiskWriteBytes: 2000,
 		NetRxBytes:     100,
 		NetTxBytes:     200,
+
+		Memory: Memory{
+			Current: Value{10000, true}, Anon: Value{6000, true}, File: Value{4000, true},
+			ActiveFile: Value{1000, true}, InactiveFile: Value{3000, true},
+			Events: MemoryEvents{
+				Low: Value{0, true}, High: Value{0, true}, Max: Value{4, true}, OOM: Value{2, true}, OOMKill: Value{2, true},
+			},
+		},
 	}
 	if m != want {
 		t.Fatalf("first sample\n got %+v\nwant %+v", m, want)
@@ -586,7 +594,8 @@ func TestMissingAndGarbageFiles(t *testing.T) {
 	}
 
 	// Garbage everywhere: readable, so OK, but all zero.
-	for _, name := range []string{"cpu.stat", "cpu.max", "memory.current", "memory.stat", "memory.max", "memory.events", "pids.current", "pids.max", "io.stat"} {
+	for _, name := range []string{"cpu.stat", "cpu.max", "memory.current", "memory.stat", "memory.max", "memory.events", "pids.current", "pids.max", "io.stat",
+		"memory.peak", "memory.swap.current", "memory.swap.max", "cpu.pressure", "memory.pressure", "io.pressure"} {
 		f.cgFile(rel, name, "\x00\xff garbage = = :: 99999999999999999999999\n\n  \n")
 	}
 	f.cgFile(rel, "cpu.max", "-5 abc\n")
@@ -683,4 +692,87 @@ func TestTotals(t *testing.T) {
 
 	m = sampleOne(t, s, at(2000), Target{ID: id1, Pid: 9, HostNet: true})
 	check("host network", m, time.Millisecond, 1, 2, 0, 0)
+}
+
+func TestMemoryBreakdown(t *testing.T) {
+	f := newFakeTree(t)
+	rel := "docker/" + id1
+	f.basic(rel)
+	tg := Target{ID: id1, HostNet: true}
+	known := func(n uint64) Value { return Value{n, true} }
+	check := func(name string, want Memory) {
+		t.Helper()
+		if got := sampleOne(t, f.sampler(), t0, tg).Memory; got != want {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, want)
+		}
+	}
+
+	f.cgFile(rel, "memory.stat", "anon 500\nfile 300\nkernel 150\nkernel_stack 10\npagetables 20\nsock 0\nshmem 30\n"+
+		"inactive_anon 1\nactive_anon 2\ninactive_file 90\nactive_file 180\nslab 100\n")
+	f.cgFile(rel, "memory.peak", "2000\n")
+	f.cgFile(rel, "memory.swap.current", "40\n")
+	f.cgFile(rel, "memory.swap.max", "0\n")
+	f.cgFile(rel, "memory.events", "low 1\nhigh 2\nmax 3\noom 4\noom_kill 5\noom_group_kill 6\n")
+	want := Memory{
+		Current: known(1000), Peak: known(2000), Anon: known(500), File: known(300),
+		ActiveFile: known(180), InactiveFile: known(90), Shmem: known(30), Kernel: known(150), Sock: known(0),
+		Swap: known(40), SwapLimit: known(0),
+		Events: MemoryEvents{Low: known(1), High: known(2), Max: known(3), OOM: known(4), OOMKill: known(5)},
+	}
+	check("all", want)
+
+	f.cgFile(rel, "memory.swap.max", "max\n")
+	want.SwapLimit = known(NoLimit)
+	check("unlimited swap", want)
+
+	// An older kernel: no kernel total, peak or swap files.
+	f.cgFile(rel, "memory.stat", "anon 500\nkernel_stack 10\npagetables 20\npercpu 5\nslab 100\nslab_reclaimable 60\n")
+	for _, name := range []string{"memory.peak", "memory.swap.current", "memory.swap.max", "memory.events"} {
+		if err := os.Remove(filepath.Join(f.cg(rel), name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("old kernel", Memory{Current: known(1000), Anon: known(500), Kernel: known(135)})
+}
+
+func TestPressure(t *testing.T) {
+	const some = "some avg10=12.34 avg60=8.10 avg300=2.00 total=12345\n"
+	const full = "full avg10=1.50 avg60=0.00 avg300=0.25 total=678\n"
+	someStall := Stall{OK: true, Avg10: 12.34, Avg60: 8.1, Avg300: 2, TotalUsec: 12345}
+	fullStall := Stall{OK: true, Avg10: 1.5, Avg300: 0.25, TotalUsec: 678}
+	for name, tc := range map[string]struct {
+		data string
+		want Pressure
+	}{
+		"both":          {some + full, Pressure{someStall, fullStall}},
+		"no full":       {some, Pressure{Some: someStall}},
+		"empty":         {"", Pressure{}},
+		"garbage":       {"\x00\xff some= avg10\nsome\nfull avg10=x avg60=1 avg300=1 total=1\n", Pressure{}},
+		"missing field": {"some avg10=1.00 avg60=1.00 total=5\n" + full, Pressure{Full: fullStall}},
+		"not a percentage": {"some avg10=NaN avg60=0.00 avg300=0.00 total=1\n" +
+			"full avg10=-1 avg60=0.00 avg300=0.00 total=1\n", Pressure{}},
+	} {
+		if got := parsePressure([]byte(tc.data)); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", name, got, tc.want)
+		}
+	}
+
+	f := newFakeTree(t)
+	rel := "docker/" + id1
+	f.basic(rel)
+	tg := Target{ID: id1, HostNet: true}
+	if m := sampleOne(t, f.sampler(), t0, tg); !m.OK || m.PSI != (PSI{}) {
+		t.Errorf("no pressure files: %+v", m)
+	}
+	f.cgFile(rel, "cpu.pressure", some)
+	f.cgFile(rel, "io.pressure", some+full)
+	// A directory opens but does not read, like a pressure file with PSI off.
+	if err := os.Mkdir(filepath.Join(f.cg(rel), "memory.pressure"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := sampleOne(t, f.sampler(), t0, tg)
+	if want := (PSI{CPU: Pressure{Some: someStall}, IO: Pressure{someStall, fullStall}}); m.PSI != want {
+		t.Errorf("got %+v, want %+v", m.PSI, want)
+	}
+	approx(t, "Highest", m.PSI.Highest(), 12.34)
 }

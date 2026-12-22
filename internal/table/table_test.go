@@ -2,6 +2,7 @@ package table
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -211,8 +212,17 @@ func TestFit(t *testing.T) {
 	if got := titles(46); got != "NAME,STATE,CPU%,MEM" {
 		t.Errorf("46 columns show %s", got)
 	}
-	if got := titles(126); !strings.Contains(got, "HISTORY") || !strings.Contains(got, "PIDS") {
-		t.Errorf("126 columns show %s", got)
+	// HISTORY goes first, then PSI, then DISK r/w.
+	all := "NAME,STATE,HEALTH,CPU%,CPU/LIMIT,HISTORY,MEM,MEM/LIMIT,NET rx/tx,DISK r/w,PSI,PIDS,PUB"
+	noHistory := strings.Replace(all, "HISTORY,", "", 1)
+	noPSI := strings.Replace(noHistory, "PSI,", "", 1)
+	noDisk := strings.Replace(noPSI, "DISK r/w,", "", 1)
+	for total, want := range map[int]string{
+		131: all, 130: noHistory, 126: noHistory, 122: noHistory, 121: noPSI, 117: noPSI, 116: noDisk,
+	} {
+		if got := titles(total); got != want {
+			t.Errorf("%d columns show %s, want %s", total, got, want)
+		}
 	}
 }
 
@@ -327,5 +337,52 @@ func TestDeniedValues(t *testing.T) {
 	cells := row.Grid()
 	if text := func(c Cell) string { return c[0].Text }; text(cells[2]) != "999?" || text(cells[7]) != "?" || text(cells[8]) != "?" {
 		t.Errorf("process cells: %v", cells)
+	}
+}
+
+func TestPressureColumn(t *testing.T) {
+	mk := func(name, project string, cpu, mem, io float64) Entry {
+		m := usage(1, 1)
+		m.PSI.CPU.Some = sample.Stall{OK: true, Avg10: cpu, Avg60: 99}
+		m.PSI.Memory.Some = sample.Stall{OK: true, Avg10: mem}
+		m.PSI.IO.Some = sample.Stall{OK: true, Avg10: io}
+		m.PSI.IO.Full = sample.Stall{OK: true, Avg10: 100}
+		return Entry{ct(name, project, name, "1", "running", ""), m}
+	}
+	snap := Snapshot{Entries: []Entry{
+		mk("idle", "p", 0, 0.4, 0),
+		mk("low", "p", 9.4, 0, 1),
+		mk("warn", "p", 1, 9.6, 0),
+		mk("bad", "q", 0, 3, 40),
+		mk("full", "q", 100, 0, 0),
+		{ct("unknown", "q", "unknown", "1", "running", ""), usage(1, 1)},
+	}}
+	col := slices.IndexFunc(ContainerCols(), func(c Col) bool { return c.Title == "PSI" })
+	for _, mode := range []Mode{Rates, SinceStart} {
+		got := map[string]Span{}
+		rows := Build(snap, Options{Totals: Totals{Mode: mode}})
+		for i := range rows {
+			cells := Format(&rows[i], time.Time{})
+			got[rows[i].Name] = cells.Grid(true, nil)[col][0]
+		}
+		for name, want := range map[string]Span{
+			"idle": {}, "low": {"9%", Plain}, "warn": {"10%", Warn}, "bad": {"40%", Bad}, "full": {"100%", Bad}, "unknown": {},
+			"p": {"10%", Warn}, "q": {"100%", Bad},
+		} {
+			if got[name] != want {
+				t.Errorf("mode %d: %s shows %v, want %v", mode, name, got[name], want)
+			}
+		}
+	}
+
+	key, ok := ParseSortKey("psi")
+	if !ok || key.Title(Rates) != "PSI" {
+		t.Fatalf("sort key psi: %v %v", key, ok)
+	}
+	if got := names(Build(snap, Options{Sort: key, Flat: true})); got != "full | bad | warn | low | idle | unknown" {
+		t.Errorf("by psi: %s", got)
+	}
+	if got := names(Build(snap, Options{Sort: key, Collapsed: map[string]bool{"p": true, "q": true}})); got != "▶ q | ▶ p" {
+		t.Errorf("groups by psi: %s", got)
 	}
 }

@@ -3,6 +3,10 @@ package docker_test
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -217,5 +221,56 @@ func TestLogTimestampsUnparsable(t *testing.T) {
 	}
 	if got[0] != (docker.LogLine{Text: "yesterday a"}) || got[1] != (docker.LogLine{}) || got[2].Text != "b" || got[2].Time.IsZero() {
 		t.Errorf("lines %+v", got)
+	}
+}
+
+func TestLogQuery(t *testing.T) {
+	var query url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { query = r.URL.Query() }))
+	defer srv.Close()
+	c, err := docker.NewClient("tcp://" + srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 1, 10, 12, 0, 0, 1020, time.UTC)
+	for _, tt := range []struct {
+		opts        docker.LogOptions
+		tail, since string
+	}{
+		{docker.LogOptions{}, "0", ""},
+		{docker.LogOptions{Tail: 200}, "200", ""},
+		{docker.LogOptions{Tail: -1, Since: start}, "all", fmt.Sprintf("%d.000001020", start.Unix())},
+	} {
+		if err := c.Logs(context.Background(), "x", tt.opts, func(docker.LogLine) {}); err != nil {
+			t.Fatal(err)
+		}
+		if query.Get("tail") != tt.tail || query.Get("since") != tt.since || query.Has("since") != (tt.since != "") {
+			t.Errorf("%+v: query %v, want tail %q, since %q", tt.opts, query, tt.tail, tt.since)
+		}
+	}
+}
+
+func TestLogsSince(t *testing.T) {
+	d, c := startFake(t)
+	d.Set(fakedocker.Container{ID: "web", State: "exited"}, "")
+	start := time.Date(2026, 1, 10, 12, 0, 0, 5000, time.UTC)
+	d.AppendLogAt(start.Add(-time.Nanosecond), "web", false, "previous run")
+	for i := range 300 {
+		d.AppendLogAt(start.Add(time.Duration(i)*time.Second), "web", false, fmt.Sprint(i))
+	}
+	read := func(opts docker.LogOptions) (got []string) {
+		if err := c.Logs(context.Background(), "web", opts, func(l docker.LogLine) { got = append(got, l.Text) }); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := read(docker.LogOptions{Tail: -1}); len(got) != 301 {
+		t.Errorf("all: %d lines, want 301", len(got))
+	}
+	if got := read(docker.LogOptions{Tail: -1, Since: start}); len(got) != 300 || got[0] != "0" {
+		t.Errorf("since the start: %d lines, want 300: %.50q", len(got), got)
+	}
+	if got := read(docker.LogOptions{Tail: 2, Since: start}); !slices.Equal(got, []string{"298", "299"}) {
+		t.Errorf("tail since the start: %q", got)
 	}
 }

@@ -204,3 +204,39 @@ func TestProcsNarrowTerminalDoesNotOverflow(t *testing.T) {
 		}
 	}
 }
+
+func TestProcsSortByReadAndWrite(t *testing.T) {
+	snap := procSnapshot(0, 0)
+	for i, io := range []struct{ read, write float64 }{{1, 20}, {3, 10}, {2, 30}} { // tini, web, job
+		p := &snap.Procs[i]
+		p.IOOK, p.ReadRate, p.WriteRate = true, io.read, io.write
+		p.ReadBytes, p.WriteBytes = uint64(100-io.read), uint64(100-io.write)
+	}
+	m, _ := openProcs(t, 140)
+	m = send(m, snap, key(">"), key(">"), key(">"))
+	check := func(when, rows, header string) {
+		t.Helper()
+		if _, h := titleAndHeader(m); procNames(m) != rows || !strings.Contains(h, header) {
+			t.Errorf("%s: rows %q, want %q; header %q, want %q", when, procNames(m), rows, h, header)
+		}
+	}
+	check("cpu>>>", "web,job,tini", "READ/s↓")
+	m = send(m, key(">"))
+	check("cpu>>>>", "job,tini,web", "WRITE/s↓")
+	m = send(m, key("<"))
+	check("back", "web,job,tini", "READ/s↓")
+
+	click := func(title string) { m = send(m, leftClick(columnEnd(t, m, title), 1)) }
+	click("WRITE/s")
+	check("click on WRITE/s", "job,tini,web", "WRITE/s↓")
+	click("WRITE/s")
+	check("second click on WRITE/s", "web,tini,job", "WRITE/s↑")
+	click("READ/s")
+	check("click on READ/s", "web,job,tini", "READ/s↓")
+	m = send(m, key("a"), key("a")) // totals since start
+	check("totals", "tini,job,web", "READ↓")
+	click("WRITE")
+	check("click on WRITE", "web,tini,job", "WRITE↓")
+	click("READ")
+	check("click on READ", "tini,job,web", "READ↓")
+}

@@ -38,7 +38,7 @@ func TestWrite(t *testing.T) {
 	checkLines(t, out.String(), []string{
 		"dop 12:30:00 2 containers (1 running) CPU 2.3 of 8 cores MEM 6.0G/16G",
 		"error: connection lost",
-		"NAME STATE HEALTH CPU% CPU/LIMIT MEM MEM/LIMIT NET rx/tx DISK r/w PIDS PUB",
+		"NAME STATE HEALTH CPU% CPU/LIMIT MEM MEM/LIMIT NET rx/tx DISK r/w PSI PIDS PUB",
 		"▼ shop 1/1 up healthy 150% T 512M 2.0K/0 0/0 12",
 		"└ web up 2h healthy 150% 75% of 2 T 512M 50% of 1.0G 2.0K/0 0/0 12",
 		"▼ (standalone) 0/1 up",
@@ -98,5 +98,40 @@ func TestWriteJSON(t *testing.T) {
 		`{"id":"c","name":"old","image":"x","state":"exited","exit_code":2,"restart_count":0}]}` + "\n"
 	if out.String() != want {
 		t.Errorf("got  %s\nwant %s", out.String(), want)
+	}
+}
+
+func TestWriteJSONMemoryAndPSI(t *testing.T) {
+	known := func(n uint64) sample.Value { return sample.Value{N: n, OK: true} }
+	entry := func(name string, m sample.Metrics) table.Entry {
+		m.OK = true
+		return table.Entry{C: &docker.Container{ID: name, Name: name, State: "running"}, M: m}
+	}
+	snap := table.Snapshot{Entries: []table.Entry{
+		entry("a", sample.Metrics{
+			Memory: sample.Memory{Current: known(100), Anon: known(80), Sock: known(0), Swap: known(5), SwapLimit: known(sample.NoLimit),
+				Events: sample.MemoryEvents{Max: known(3), OOMKill: known(0)}},
+			PSI: sample.PSI{
+				CPU:    sample.Pressure{Some: sample.Stall{OK: true, Avg10: 12.34, Avg60: 8, Avg300: 2, TotalUsec: 99}},
+				Memory: sample.Pressure{Some: sample.Stall{OK: true}, Full: sample.Stall{OK: true, Avg60: 1}},
+			},
+		}),
+		entry("b", sample.Metrics{Memory: sample.Memory{SwapLimit: known(0)}}),
+		entry("c", sample.Metrics{}),
+	}}
+	var out strings.Builder
+	if err := WriteJSON(&out, snap, table.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"disk_write_bytes":0,"memory":{"current_bytes":100,"anon_bytes":80,"sock_bytes":0,"swap_bytes":5,"events":{"max":3,"oom_kill":0}},` +
+			`"psi":{"cpu":{"some":{"avg10":12.34,"avg60":8,"avg300":2}},` +
+			`"memory":{"some":{"avg10":0,"avg60":0,"avg300":0},"full":{"avg10":0,"avg60":1,"avg300":0}}}}`,
+		`"disk_write_bytes":0,"memory":{"swap_limit_bytes":0}}`,
+		`"disk_write_bytes":0}]`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %s in %s", want, out.String())
+		}
 	}
 }

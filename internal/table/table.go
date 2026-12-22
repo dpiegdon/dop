@@ -57,12 +57,13 @@ const (
 	SortMem
 	SortNet
 	SortDisk
+	SortPSI
 	SortPids
 	numSortKeys
 )
 
 func (k SortKey) String() string {
-	return [...]string{"name", "cpu", "mem", "net", "disk", "pids"}[k]
+	return [...]string{"name", "cpu", "mem", "net", "disk", "psi", "pids"}[k]
 }
 
 // Title returns the title of the column k sorts by, in mode.
@@ -70,7 +71,7 @@ func (k SortKey) Title(mode Mode) string {
 	if k == SortCPU && mode != Rates {
 		return cpuTimeTitle
 	}
-	return [...]string{"NAME", "CPU%", "MEM", "NET rx/tx", "DISK r/w", "PIDS"}[k]
+	return [...]string{"NAME", "CPU%", "MEM", "NET rx/tx", "DISK r/w", "PSI", "PIDS"}[k]
 }
 
 // Next returns the key after k, wrapping around.
@@ -131,7 +132,12 @@ type Row struct {
 	ParentLast bool   // depth 2 only: the parent is the last of its siblings
 
 	Container *docker.Container // nil for group rows
-	Metrics   sample.Metrics    // summed for group rows; limits are zero there
+	// Metrics are summed for group rows; limits, Memory and PSI are zero
+	// there.
+	Metrics sample.Metrics
+	// Pressure is the highest 10 s average of the three PSI resources in
+	// percent, 0 if unknown; for group rows the maximum of their members.
+	Pressure float64
 	// Mode is what the CPU, NET and DISK cells show; Amounts are their
 	// values in a totals mode, summed for group rows.
 	Mode    Mode
@@ -168,6 +174,7 @@ func (n *node) include(e *Entry, a Amounts) {
 	n.row.Members = append(n.row.Members, e.C.ID)
 	n.row.Published += e.C.Published()
 	add(&n.row.Metrics, e.M)
+	n.row.Pressure = max(n.row.Pressure, e.M.PSI.Highest())
 	n.row.Amounts.add(a)
 }
 
@@ -228,7 +235,7 @@ func Build(snap Snapshot, opts Options) []Row {
 		}
 		leaf := &node{row: Row{
 			Kind: RowContainer, Key: "c:" + c.ID, Group: key, Name: c.Name, Container: c, Metrics: e.M,
-			Published: c.Published(), Mode: mode, Amounts: amounts,
+			Pressure: e.M.PSI.Highest(), Published: c.Published(), Mode: mode, Amounts: amounts,
 		}}
 		if opts.Flat {
 			flat = append(flat, leaf.row)
@@ -375,6 +382,8 @@ func compareRows(a, b *Row, key SortKey, mode Mode) int {
 		return cmp.Compare(y.NetRx+y.NetTx, x.NetRx+x.NetTx)
 	case SortDisk:
 		return cmp.Compare(y.DiskRead+y.DiskWrite, x.DiskRead+x.DiskWrite)
+	case SortPSI:
+		return cmp.Compare(b.Pressure, a.Pressure)
 	case SortPids:
 		return cmp.Compare(y.Pids, x.Pids)
 	}

@@ -13,25 +13,28 @@ import (
 type resources struct {
 	kind    docker.Kind
 	allCols []table.Col
-	build   func(snap table.Snapshot, filter string, collapsed map[string]bool, tot table.Totals) []table.ResourceRow
+	keys    []table.ResourceKey
+	build   func(table.Snapshot, table.ResourceOptions) []table.ResourceRow
 	summary func(table.Snapshot) string
 	grouped bool
 
-	collapsed map[string]bool
-	rows      []table.ResourceRow
-	cols      []table.Col
-	list      list
-	filter    filter
+	sort   int // index in keys
+	opts   table.ResourceOptions
+	rows   []table.ResourceRow
+	cols   []table.Col
+	list   list
+	filter filter
 }
 
 func newNetworks() screen {
 	return &resources{
-		kind:      docker.KindNetwork,
-		allCols:   table.NetworkCols(),
-		build:     table.NetworkRowsFor,
-		summary:   table.NetworkSummary,
-		grouped:   true,
-		collapsed: map[string]bool{},
+		kind:    docker.KindNetwork,
+		allCols: table.NetworkCols(),
+		keys:    table.NetworkKeys(),
+		build:   table.NetworkRows,
+		summary: table.NetworkSummary,
+		grouped: true,
+		opts:    table.ResourceOptions{Collapsed: map[string]bool{}},
 	}
 }
 
@@ -39,12 +42,11 @@ func newVolumes() screen {
 	return &resources{
 		kind:    docker.KindVolume,
 		allCols: table.VolumeCols(),
-		build: func(snap table.Snapshot, filter string, collapsed map[string]bool, _ table.Totals) []table.ResourceRow {
-			return table.VolumeRows(snap, filter, collapsed)
-		},
-		summary:   table.VolumeSummary,
-		grouped:   true,
-		collapsed: map[string]bool{},
+		keys:    table.VolumeKeys(),
+		build:   table.VolumeRows,
+		summary: table.VolumeSummary,
+		grouped: true,
+		opts:    table.ResourceOptions{Collapsed: map[string]bool{}},
 	}
 }
 
@@ -52,15 +54,17 @@ func newImages() screen {
 	return &resources{
 		kind:    docker.KindImage,
 		allCols: table.ImageCols(),
-		build: func(snap table.Snapshot, filter string, _ map[string]bool, _ table.Totals) []table.ResourceRow {
-			return table.ImageRows(snap, filter)
-		},
+		keys:    table.ImageKeys(),
+		build:   table.ImageRows,
 		summary: table.ImageSummary,
 	}
 }
 
 func (s *resources) refresh(m *Model) {
-	s.rows = s.build(m.snap, s.filter.text, s.collapsed, m.totals)
+	s.opts.Sort = s.keys[s.sort].Sort
+	s.opts.Filter = s.filter.text
+	s.opts.Totals = m.totals
+	s.rows = s.build(m.snap, s.opts)
 	s.cols = table.Fit(s.allCols, m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
@@ -92,6 +96,17 @@ func (s *resources) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 			if s.inspect(m, r) {
 				return true, nil
 			}
+		case ">", ".":
+			s.sort = (s.sort + 1) % len(s.keys)
+		case "<", ",":
+			s.sort = (s.sort + len(s.keys) - 1) % len(s.keys)
+		case "r":
+			s.opts.Reverse = !s.opts.Reverse
+		case "u":
+			if s.kind == docker.KindNetwork {
+				return false, nil
+			}
+			s.opts.UnusedOnly = !s.opts.UnusedOnly
 		default:
 			return false, nil
 		}
@@ -120,14 +135,45 @@ func (s *resources) inspect(m *Model, r *table.ResourceRow) bool {
 // fold toggles the group r is or belongs to.
 func (s *resources) fold(r *table.ResourceRow) {
 	if r != nil && s.grouped {
-		s.collapsed[r.Group] = !s.collapsed[r.Group]
+		s.opts.Collapsed[r.Group] = !s.opts.Collapsed[r.Group]
 		s.list.follow("g:" + r.Group)
 	}
+}
+
+// arrow is "↑" when rows ascend in the sort column, "↓" when they descend.
+func (s *resources) arrow() string {
+	if s.keys[s.sort].Sort.Ascending() != s.opts.Reverse {
+		return "↑"
+	}
+	return "↓"
+}
+
+// sortBy sorts by the column called title, or reverses the order if that
+// is the sort column already; false if the column does not sort.
+func (s *resources) sortBy(title string) bool {
+	for i, k := range s.keys {
+		if k.Title == title {
+			s.opts.Reverse = i == s.sort && !s.opts.Reverse
+			s.sort = i
+			return true
+		}
+	}
+	return false
+}
+
+func (s *resources) sortColumn() ([]table.Col, string, string) {
+	return s.cols, s.keys[s.sort].Title, s.arrow()
 }
 
 func (s *resources) title(m *Model) string {
 	return m.withTabs(func(tabs string) string {
 		t := fmt.Sprintf("dop  %s   %s", tabs, s.summary(m.snap))
+		if s.sort != 0 || s.opts.Reverse {
+			t += "  sort: " + s.keys[s.sort].Name + s.arrow()
+		}
+		if s.opts.UnusedOnly {
+			t += "  unused only"
+		}
 		if s.kind == docker.KindNetwork {
 			t += m.totalsNote()
 		}
@@ -138,14 +184,14 @@ func (s *resources) title(m *Model) string {
 func (s *resources) header(*Model) string { return table.HeaderLine(s.cols) }
 
 func (s *resources) help(*Model) string {
-	fold, totals := "", ""
+	fold, own := "", "u unused  "
 	if s.grouped {
 		fold = "space fold  "
 	}
 	if s.kind == docker.KindNetwork {
-		totals = "a totals  "
+		own = "a totals  "
 	}
-	return s.filter.help("? help  ↑↓ move  enter inspect  " + fold + "/ filter  " + totals + "tab views  q quit")
+	return s.filter.help("? help  ↑↓ move  enter inspect  " + fold + "<> sort  / filter  " + own + "tab views  q quit")
 }
 
 func (s *resources) lines(m *Model, height int) []string {

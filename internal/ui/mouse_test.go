@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -131,22 +132,29 @@ func TestMouseTabs(t *testing.T) {
 	}
 }
 
+// columnEnd returns the last screen column of the column called title.
+func columnEnd(t *testing.T, m Model, title string) int {
+	t.Helper()
+	cols, _, _ := m.top().(sorted).sortColumn()
+	at := 0
+	for _, c := range cols {
+		if c.Width == 0 {
+			continue
+		}
+		if c.Title == title {
+			return at + c.Width - 1
+		}
+		at += c.Width + 1
+	}
+	t.Fatalf("no column %q", title)
+	return 0
+}
+
 func TestMouseSortsByColumn(t *testing.T) {
 	m := mouseModel(140)
 	column := func(title string) int {
 		t.Helper()
-		at := 0
-		for _, c := range cs(m).cols {
-			if c.Width == 0 {
-				continue
-			}
-			if c.Title == title {
-				return at + c.Width - 1
-			}
-			at += c.Width + 1
-		}
-		t.Fatalf("no column %q", title)
-		return 0
+		return columnEnd(t, m, title)
 	}
 	m = send(m, leftClick(column("MEM"), 1))
 	if c := cs(m); c.opts.Sort != table.SortMem || c.opts.Reverse {
@@ -169,5 +177,33 @@ func TestMouseSortsByColumn(t *testing.T) {
 	m = send(m, leftClick(column("TIME"), 1))
 	if c := cs(m); c.opts.Sort != table.SortCPU {
 		t.Errorf("click on TIME: sort %v", c.opts.Sort)
+	}
+}
+
+func TestMouseSortsResources(t *testing.T) {
+	for _, tt := range []struct{ view, title, first, second string }{
+		{"2", "CTRS", "CTRS↓", "CTRS↑"},
+		{"2", "TRAFFIC rx/tx", "TRAFFIC rx/tx↓", "TRAFFIC rx/tx↑"},
+		{"2", "NAME", "NAME↓", "NAME↑"}, // the sort column already
+		{"3", "SIZE", "SIZE↓", "SIZE↑"},
+		{"3", "USED BY", "USED BY↓", "USED BY↑"},
+		{"4", "SIZE", "SIZE↓", "SIZE↑"},
+		{"4", "AGE", "AGE↑", "AGE↓"},
+		{"4", "CTRS", "CTRS↓", "CTRS↑"},
+		{"4", "STATUS", "IMAGE↑", "IMAGE↑"}, // does not sort
+	} {
+		m := openResources(Deps{}, 140, tt.view)
+		for _, want := range []string{tt.first, tt.second} {
+			m = send(m, leftClick(columnEnd(t, m, tt.title), 1))
+			if _, header := titleAndHeader(m); !strings.Contains(header, want) {
+				t.Errorf("view %s, click on %s: header %q, want %q", tt.view, tt.title, header, want)
+			}
+		}
+	}
+	// A new column starts in its natural order.
+	m := openResources(Deps{}, 140, "3", "r")
+	m = send(m, leftClick(columnEnd(t, m, "SIZE"), 1))
+	if s := rs(m); s.opts.Sort != table.ResourceSize || s.opts.Reverse {
+		t.Errorf("click on SIZE: sort %v, reverse %v", s.opts.Sort, s.opts.Reverse)
 	}
 }

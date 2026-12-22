@@ -1,13 +1,15 @@
 package ui
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"fmt"
-	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mattn/go-runewidth"
@@ -17,15 +19,17 @@ import (
 )
 
 const (
-	logTail      = 200  // lines requested from before the screen was opened
-	logTailMin   = 20   // the least of them per container of a group
-	logCapacity  = 5000 // lines kept
-	logBatch     = 500  // lines per message
-	logNameWidth = 24   // widest container name in front of lines
+	logTail         = 200    // lines requested from before the screen was opened
+	logTailMin      = 20     // the least of them per container of a group
+	logCapacity     = 5000   // lines kept
+	logBatch        = 500    // lines per message
+	logFullCapacity = 200000 // logCapacity for the log since the start
+	logFullBatch    = 5000   // logBatch for the log since the start
+	logNameWidth    = 24     // widest container name in front of lines
 )
 
-// logs shows the end of the logs of one or several containers and follows
-// them.
+// logs shows the end of the logs of one or several containers, or all since
+// their last start, and follows them.
 type logs struct {
 	// group is the key of the table group whose containers are followed,
 	// "" for a single container.
@@ -35,19 +39,43 @@ type logs struct {
 	// started; a later start makes it join.
 	started map[string]time.Time
 
-	ctx    context.Context
-	cancel context.CancelFunc // nil until the streams are started
-	items  chan logItem       // from all streams
+	feed    *logFeed // nil until the streams are started
+	full    bool     // the log since the start instead of its tail
+	dropped bool     // lines were dropped since the streams were started
 
-	buf    []logRow // oldest first
-	next   int      // seq of the next line
-	end    *logRow  // the closing line, nil while a stream is open
-	rows   []logRow // buf filtered, then end
-	cols   []table.Col
-	list   list
-	filter filter
+	// buf and rows are in the order of compareRows.
+	buf  []*logRow
+	next int       // seq of the next line
+	end  *logRow   // the closing line, nil while a stream is open
+	rows []*logRow // buf filtered; end is shown below
+	hits int       // rows that match the search
+	cols []table.Col
+
+	filter, search filter
+	applied        logPatterns // what rows and hits were computed with
+	stale          bool        // rows must be computed anew
+	notice         string      // on the last key, "" for none
+
 	// follow keeps the newest line in view; the cursor is hidden then.
 	follow bool
+	offset int // index of the first visible row
+	cursor int // index of the row under the cursor, -1 when hidden
+	// top and current are the rows at offset and cursor, to find them again
+	// when the rows change.
+	top, current *logRow
+}
+
+// logPatterns decide which lines are shown and which of them match.
+type logPatterns struct {
+	filter, search string // in lower case
+	names          bool   // filter matches container names too
+}
+
+// logFeed carries the lines of all streams opened together.
+type logFeed struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	items  chan logItem
 }
 
 // logMember is a container whose log is shown.
@@ -59,11 +87,48 @@ type logMember struct {
 }
 
 type logRow struct {
-	seq    int        // unique, in order of arrival
+	seq    int        // unique, in order of arrival; -1 for the closing line
 	member *logMember // nil for the closing line
-	time   time.Time  // zero if not known
+	time   time.Time  // that of the line before if not known
 	text   string
 	style  table.Style
+	hit    bool // matches the search; valid for shown rows
+}
+
+// compareRows orders rows by time, then by arrival.
+func compareRows(a, b *logRow) int {
+	return cmp.Or(a.time.Compare(b.time), cmp.Compare(a.seq, b.seq))
+}
+
+// findRow returns the index of r, or of the first later one.
+func findRow(rows []*logRow, r *logRow) int {
+	i, _ := slices.BinarySearchFunc(rows, r, compareRows)
+	return i
+}
+
+// mergeRows adds the ordered rows of add to rows.
+func mergeRows(rows, add []*logRow) []*logRow {
+	if len(add) == 0 {
+		return rows
+	}
+	at := findRow(rows, add[0])
+	later := slices.Clone(rows[at:])
+	rows = rows[:at]
+	for len(later) > 0 && len(add) > 0 {
+		from := &add
+		if compareRows(later[0], add[0]) < 0 {
+			from = &later
+		}
+		rows = append(rows, (*from)[0])
+		*from = (*from)[1:]
+	}
+	return append(append(rows, later...), add...)
+}
+
+// dropRows removes the first n rows.
+func dropRows(rows []*logRow, n int) []*logRow {
+	clear(rows[:n]) // the array lives on
+	return rows[n:]
 }
 
 // logItem is a line of a member's log, or the end of its stream.
@@ -74,30 +139,30 @@ type logItem struct {
 	err    error // why the stream ended
 }
 
-// logMsg carries new items to one log screen.
+// logMsg carries new items of a feed.
 type logMsg struct {
-	view  *logs
+	feed  *logFeed
 	items []logItem
 }
 
 func newLogs(containerID string) screen {
-	s := &logs{follow: true}
-	s.add(containerID)
+	s := &logs{follow: true, cursor: -1}
+	s.addMember(containerID)
 	return s
 }
 
 // newGroupLogs shows the logs of the given containers of a table group, and
 // of those of its containers that start later.
 func newGroupLogs(group string, containerIDs []string) screen {
-	s := &logs{group: group, started: map[string]time.Time{}, follow: true}
+	s := &logs{group: group, started: map[string]time.Time{}, follow: true, cursor: -1}
 	for _, id := range containerIDs {
-		s.add(id)
+		s.addMember(id)
 	}
 	return s
 }
 
-// add makes a container a member without opening its stream.
-func (s *logs) add(id string) *logMember {
+// addMember makes a container a member without opening its stream.
+func (s *logs) addMember(id string) *logMember {
 	c := &logMember{id: id, name: table.ShortID(id), style: table.Hue + table.Style(len(s.members)%table.NumHues)}
 	s.members = append(s.members, c)
 	return c
@@ -112,10 +177,14 @@ func inGroup(c *docker.Container, key string) bool {
 	return key == c.Project() || c.Service() != "" && key == table.ServiceKey(c.Project(), c.Service())
 }
 
-// start opens the streams of the initial members.
+// start opens the streams of the members.
 func (s *logs) start(m *Model) {
-	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.items = make(chan logItem, logBatch)
+	batch := logBatch
+	if s.full {
+		batch = logFullBatch
+	}
+	s.feed = &logFeed{items: make(chan logItem, batch)}
+	s.feed.ctx, s.feed.cancel = context.WithCancel(context.Background())
 	tail := logTail
 	if n := len(s.members); n > 1 {
 		tail = max(logTail/n, logTailMin)
@@ -130,7 +199,20 @@ func (s *logs) start(m *Model) {
 			}
 		}
 	}
-	m.issue(s.wait)
+	m.issue(s.feed.wait)
+}
+
+// toggleFull switches between the tail of the log and all of it since the
+// start.
+func (s *logs) toggleFull(m *Model) {
+	s.close(m)
+	s.full, s.dropped = !s.full, false
+	s.buf, s.rows, s.hits, s.end = nil, nil, 0, nil
+	for _, c := range s.members {
+		c.open = false
+	}
+	s.resume()
+	s.start(m)
 }
 
 // join opens streams for containers of the group started since the last call.
@@ -149,7 +231,7 @@ func (s *logs) join(m *Model) {
 		if i := slices.IndexFunc(s.members, func(c *logMember) bool { return c.id == e.C.ID }); i >= 0 {
 			c = s.members[i]
 		} else {
-			c = s.add(e.C.ID)
+			c = s.addMember(e.C.ID)
 		}
 		if c.open {
 			continue // the stream of its previous run is about to end
@@ -160,12 +242,20 @@ func (s *logs) join(m *Model) {
 	}
 }
 
-// stream starts passing a member's log to s.items.
+// stream starts passing a member's log to s.feed: the last tail lines, or
+// those since its start if s.full.
 func (s *logs) stream(m *Model, c *logMember, tail int) {
+	if s.full {
+		tail = -1
+	}
+	s.stale = true // the name may change
 	opts := docker.LogOptions{Tail: tail, Timestamps: s.group != ""}
 	for _, e := range m.snap.Entries {
 		if e.C.ID == c.id {
 			c.name, opts.TTY = table.Clean(e.C.Name), e.C.TTY
+			if s.full {
+				opts.Since = e.C.StartedAt
+			}
 		}
 	}
 	fetch := m.deps.Logs
@@ -173,10 +263,11 @@ func (s *logs) stream(m *Model, c *logMember, tail int) {
 		return
 	}
 	c.open = true
-	ctx, cancel := context.WithCancel(s.ctx)
+	feed := s.feed
+	ctx, cancel := context.WithCancel(feed.ctx)
 	send := func(it logItem) {
 		select {
-		case s.items <- it:
+		case feed.items <- it:
 		case <-ctx.Done():
 		}
 	}
@@ -189,17 +280,17 @@ func (s *logs) stream(m *Model, c *logMember, tail int) {
 }
 
 // wait is the command that returns the next items as a logMsg.
-func (s *logs) wait() tea.Msg {
-	msg := logMsg{view: s}
+func (f *logFeed) wait() tea.Msg {
+	msg := logMsg{feed: f}
 	select {
-	case it := <-s.items:
+	case it := <-f.items:
 		msg.items = append(msg.items, it)
-	case <-s.ctx.Done():
+	case <-f.ctx.Done():
 		return nil
 	}
-	for len(msg.items) < logBatch {
+	for len(msg.items) < cap(f.items) {
 		select {
-		case it := <-s.items:
+		case it := <-f.items:
 			msg.items = append(msg.items, it)
 		default:
 			return msg
@@ -210,64 +301,110 @@ func (s *logs) wait() tea.Msg {
 
 func (s *logs) message(m *Model, msg tea.Msg) {
 	res, ok := msg.(logMsg)
-	if !ok || res.view != s {
+	if !ok || res.feed != s.feed {
 		return
 	}
-	for _, it := range res.items {
-		if it.ended {
-			s.ended(it)
-			continue
-		}
-		row := logRow{member: it.member, time: it.line.Time, text: table.Clean(stripEscapes(it.line.Text))}
-		if it.line.Stderr {
-			row.style = table.Warn
-		}
-		s.insert(row)
+	var add []*logRow
+	var last time.Time
+	if n := len(s.buf); n > 0 {
+		last = s.buf[n-1].time
 	}
-	s.buf = s.buf[max(len(s.buf)-logCapacity, 0):]
-	m.issue(s.wait)
+	for _, it := range res.items {
+		var row *logRow
+		if it.ended {
+			if row = s.ended(it); row == nil {
+				continue
+			}
+		} else {
+			row = &logRow{member: it.member, time: it.line.Time, text: table.Clean(stripEscapes(it.line.Text))}
+			if it.line.Stderr {
+				row.style = table.Warn
+			}
+		}
+		if row.time.IsZero() {
+			row.time = last
+		} else if row.time.After(last) {
+			last = row.time
+		}
+		row.seq = s.next
+		s.next++
+		add = append(add, row)
+	}
+	slices.SortFunc(add, compareRows)
+	s.add(add)
+	m.issue(s.feed.wait)
 	s.refresh(m)
 }
 
-// ended notes the end of a member's stream.
-func (s *logs) ended(it logItem) {
+// ended notes the end of a member's stream. It returns the row that tells of
+// an error, nil if there is none or it is the closing line.
+func (s *logs) ended(it logItem) (row *logRow) {
 	it.member.open = false
 	if it.err != nil {
-		row := logRow{member: it.member, text: table.Clean("error: " + it.err.Error()), style: table.Bad}
+		row = &logRow{member: it.member, text: table.Clean("error: " + it.err.Error()), style: table.Bad}
 		if s.group == "" {
-			row.seq, row.member = math.MaxInt, nil
-			s.end = &row
-			return
+			row.seq, row.member = -1, nil
+			s.end = row
+			return nil
 		}
-		s.insert(row)
 	}
 	if !slices.ContainsFunc(s.members, func(c *logMember) bool { return c.open }) {
-		s.end = &logRow{seq: math.MaxInt, text: "— log stream ended —", style: table.Dim}
+		s.end = &logRow{seq: -1, text: "— log stream ended —", style: table.Dim}
 	}
+	return row
 }
 
-// insert adds a row to buf: before the later ones at its end, or last if its
-// time is not known.
-func (s *logs) insert(row logRow) {
-	row.seq = s.next
-	s.next++
-	at := len(s.buf)
-	if !row.time.IsZero() {
-		for i := len(s.buf) - 1; i >= 0; i-- {
-			t := s.buf[i].time
-			if t.After(row.time) {
-				at = i
-			} else if !t.IsZero() {
-				break
-			}
+// add merges ordered rows into buf and, if they pass the filter, into rows,
+// and drops the oldest beyond the capacity.
+func (s *logs) add(add []*logRow) {
+	s.buf = mergeRows(s.buf, add)
+	s.rows = mergeRows(s.rows, s.pick(add))
+	capacity := logCapacity
+	if s.full {
+		capacity = logFullCapacity
+	}
+	over := len(s.buf) - capacity
+	if over <= 0 {
+		return
+	}
+	s.dropped = true
+	s.buf = dropRows(s.buf, over)
+	gone := findRow(s.rows, s.buf[0])
+	for _, r := range s.rows[:gone] {
+		if r.hit {
+			s.hits--
 		}
 	}
-	s.buf = slices.Insert(s.buf, at, row)
+	s.rows = dropRows(s.rows, gone)
+}
+
+// pick returns those of rows that pass the applied filter, and marks and
+// counts the ones that match the search.
+func (s *logs) pick(rows []*logRow) []*logRow {
+	var out []*logRow
+	for _, r := range rows {
+		if !s.passes(r) {
+			continue
+		}
+		out = append(out, r)
+		r.hit = s.applied.search != "" && strings.Contains(strings.ToLower(r.text), s.applied.search)
+		if r.hit {
+			s.hits++
+		}
+	}
+	return out
+}
+
+// passes reports whether a line passes the applied filter.
+func (s *logs) passes(r *logRow) bool {
+	p := s.applied
+	return p.filter == "" || strings.Contains(strings.ToLower(r.text), p.filter) ||
+		p.names && strings.Contains(strings.ToLower(r.member.name), p.filter)
 }
 
 func (s *logs) close(*Model) {
-	if s.cancel != nil {
-		s.cancel()
+	if s.feed != nil {
+		s.feed.cancel()
 	}
 }
 
@@ -288,111 +425,229 @@ func (s *logs) layout(width int) []table.Col {
 	return table.Fit([]table.Col{{Width: names + len(" |"), Prio: 1}, {Width: 10, Flex: true}}, width)
 }
 
-// cells returns the cells of a line for the columns s.cols.
-func (s *logs) cells(r logRow) []table.Cell {
-	text := table.Text(r.text)
-	if !s.prefixed() {
-		return []table.Cell{text}
-	}
-	name := table.Pad(r.member.name, s.cols[0].Width-len(" |"), false)
-	return []table.Cell{table.Styled(name+" |", r.member.style), text}
-}
-
-// matches reports whether a line contains needle, which is in lower case.
-func (s *logs) matches(r logRow, needle string) bool {
-	return strings.Contains(strings.ToLower(r.text), needle) ||
-		s.prefixed() && strings.Contains(strings.ToLower(r.member.name), needle)
-}
-
 func (s *logs) refresh(m *Model) {
-	if s.cancel == nil {
+	if s.feed == nil {
 		s.start(m)
 	} else {
 		s.join(m)
 	}
-	top := -1 // seq of the first visible row
-	if s.list.offset < len(s.rows) {
-		top = s.rows[s.list.offset].seq
-	}
-
-	s.rows = nil
-	offset := 0 // of that row, or of the next one still shown
-	needle := strings.ToLower(s.filter.text)
-	for _, r := range s.buf {
-		if r.seq == top {
-			offset = len(s.rows)
-		}
-		if s.matches(r, needle) {
-			s.rows = append(s.rows, r)
-		}
-	}
-	if top == math.MaxInt {
-		offset = len(s.rows)
-	}
-	if s.end != nil {
-		s.rows = append(s.rows, *s.end)
+	want := logPatterns{strings.ToLower(s.filter.text), strings.ToLower(s.search.text), s.prefixed()}
+	if s.stale || want != s.applied {
+		s.applied, s.stale, s.hits = want, false, 0
+		s.rows = s.pick(s.buf)
 	}
 	s.cols = s.layout(m.width)
-	keys := make([]string, len(s.rows))
-	for i := range s.rows {
-		keys[i] = strconv.Itoa(s.rows[i].seq)
+	s.offset = s.index(s.top)
+	if s.current != nil {
+		s.cursor = s.index(s.current)
 	}
+	s.place(m)
+}
 
-	height := m.bodyHeight()
-	s.list.offset = offset
-	s.list.sync(keys, height)
-	if !s.list.shown {
-		// sync scrolls to the top when the cursor is hidden.
-		bottom := max(len(s.rows)-height, 0)
-		if s.follow {
-			offset = bottom
-		}
-		s.list.offset = min(offset, bottom)
+// count returns the number of rows, the closing line included.
+func (s *logs) count() int {
+	if s.end != nil {
+		return len(s.rows) + 1
+	}
+	return len(s.rows)
+}
+
+// row returns row i of count.
+func (s *logs) row(i int) *logRow {
+	if i == len(s.rows) {
+		return s.end
+	}
+	return s.rows[i]
+}
+
+// index returns the index of a row, or of the next one still shown.
+func (s *logs) index(r *logRow) int {
+	switch {
+	case r == nil:
+		return 0
+	case r.seq < 0:
+		return len(s.rows)
+	}
+	return findRow(s.rows, r)
+}
+
+// place makes offset and cursor valid, with the cursor or else the followed
+// end in view. Without rows, top and current keep the last position.
+func (s *logs) place(m *Model) {
+	n, height := s.count(), m.bodyHeight()
+	if n == 0 {
+		s.offset, s.cursor = 0, -1
+		return
+	}
+	if s.cursor >= 0 {
+		s.cursor = min(s.cursor, n-1)
+		s.offset = max(min(s.offset, s.cursor), s.cursor-height+1)
+	} else if s.follow {
+		s.offset = n
+	}
+	s.offset = max(min(s.offset, n-height), 0)
+	s.top, s.current = s.row(s.offset), nil
+	if s.cursor >= 0 {
+		s.current = s.row(s.cursor)
 	}
 }
 
-func (s *logs) capturing() bool { return s.filter.typing }
+// resume hides the cursor and follows the newest line.
+func (s *logs) resume() {
+	s.follow = true
+	s.cursor, s.top, s.current = -1, nil, nil
+}
+
+func (s *logs) capturing() bool { return s.filter.typing || s.search.typing }
 
 func (s *logs) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
-	if !s.filter.key(msg) {
-		switch msg.String() {
-		case "f":
-			s.follow = !s.follow
-			if s.follow {
-				s.list.hide()
-			}
-		case "G", "end":
-			s.follow = true
-			s.list.hide()
-		default:
-			s.enter(msg, m.bodyHeight())
-			if !s.list.navigate(msg, m.bodyHeight()) {
-				return false, nil
-			}
-			s.follow = false
+	s.notice = ""
+	switch {
+	case s.filter.typing:
+		s.filter.key(msg)
+		s.refresh(m)
+		return true, nil
+	case s.search.typing:
+		s.search.key(msg)
+		s.refresh(m)
+		if msg.Type == tea.KeyEnter && s.search.text != "" {
+			// The current line itself may be the match.
+			s.jump(m, min(s.last(m)+1, len(s.rows)), -1)
 		}
+		return true, nil
 	}
-	s.refresh(m)
+	switch msg.String() {
+	case "/":
+		s.search.typing = true
+	case "&":
+		s.filter.typing = true
+	case "esc":
+		switch {
+		case s.search.text != "":
+			s.search.text = ""
+		case s.filter.text != "":
+			s.filter.text = ""
+		default:
+			return false, nil
+		}
+		s.refresh(m)
+	case "n", "N":
+		if s.search.text == "" {
+			return false, nil
+		}
+		s.nextMatch(m, msg.String() == "n")
+	case "f":
+		if s.follow {
+			s.follow = false
+		} else {
+			s.resume()
+		}
+		s.place(m)
+	case "G", "end":
+		s.resume()
+		s.place(m)
+	case "S":
+		s.toggleFull(m)
+		s.refresh(m)
+	default:
+		if !s.navigate(msg.String(), m.bodyHeight()) {
+			return false, nil
+		}
+		s.follow = false
+		s.place(m)
+	}
 	return true, nil
 }
 
-// enter prepares a hidden cursor for a key that moves up, which the list
-// ignores: up starts below the last visible row, pgup on the first one, and
-// home scrolls to the top.
-func (s *logs) enter(msg tea.KeyMsg, height int) {
-	if s.list.shown || len(s.rows) == 0 {
-		return
+// last returns the index of the row under the cursor, or of the last visible
+// one when it is hidden.
+func (s *logs) last(m *Model) int {
+	if s.cursor >= 0 {
+		return s.cursor
 	}
-	switch msg.String() {
+	return min(s.offset+m.bodyHeight(), s.count()) - 1
+}
+
+// nextMatch moves to the next newer or older match. With the cursor hidden
+// the visible rows count as not passed yet, except that nothing is newer than
+// the followed end.
+func (s *logs) nextMatch(m *Model, newer bool) {
+	switch {
+	case newer && s.follow:
+		s.jump(m, len(s.rows)-1, 1)
+	case newer && s.cursor < 0:
+		s.jump(m, s.offset-1, 1)
+	case newer:
+		s.jump(m, s.cursor, 1)
+	case s.cursor < 0:
+		s.jump(m, min(s.last(m)+1, len(s.rows)), -1)
+	default:
+		s.jump(m, s.cursor, -1)
+	}
+}
+
+// jump puts the cursor on the first match after row i in the direction of
+// step, 1 or -1, and pauses following.
+func (s *logs) jump(m *Model, i, step int) {
+	for i += step; i >= 0 && i < len(s.rows); i += step {
+		if s.rows[i].hit {
+			s.cursor, s.follow = i, false
+			s.place(m)
+			return
+		}
+	}
+	switch {
+	case s.hits == 0:
+		s.notice = "no match"
+	case step > 0:
+		s.notice = "no newer match"
+	default:
+		s.notice = "no older match"
+	}
+}
+
+// navigate handles the movement keys. A hidden cursor appears on the last
+// visible row when moving up, on the first when moving down; moving up from
+// the first row hides it.
+func (s *logs) navigate(key string, height int) bool {
+	hidden, delta := s.cursor < 0, 0
+	from := s.cursor
+	switch key {
 	case "up", "k":
-		s.list.shown = true
-		s.list.cursor = min(s.list.offset+height, len(s.rows))
+		if delta = -1; hidden {
+			from = min(s.offset+height, s.count())
+		}
 	case "pgup":
-		s.list.shown = true
-		s.list.cursor = s.list.offset
+		if delta = -height; hidden {
+			from = s.offset
+		}
+	case "down", "j":
+		if delta = 1; hidden {
+			from = s.offset - 1
+		}
+	case "pgdown":
+		if delta = height; hidden {
+			from = s.offset - 1
+		}
 	case "home", "g":
-		s.list.offset = 0
+		if hidden {
+			s.offset = 0
+		} else {
+			s.cursor = 0
+		}
+		return true
+	default:
+		return false
 	}
+	if s.count() == 0 {
+		return true
+	}
+	if from == 0 && delta < 0 {
+		s.cursor, s.offset = -1, 0
+		return true
+	}
+	s.cursor = max(from+delta, 0)
+	return true
 }
 
 func (s *logs) title(*Model) string {
@@ -402,11 +657,20 @@ func (s *logs) title(*Model) string {
 	}
 	count := fmt.Sprintf("%d lines", len(s.buf))
 	if s.filter.text != "" {
-		shown := len(s.rows)
-		if s.end != nil {
-			shown--
+		count = fmt.Sprintf("%d of %s", len(s.rows), count)
+	}
+	if s.full {
+		count += " since start"
+		if s.dropped {
+			count += " (oldest dropped)"
 		}
-		count = fmt.Sprintf("%d of %s", shown, count)
+	}
+	if s.search.text != "" {
+		unit := "matches"
+		if s.hits == 1 {
+			unit = "match"
+		}
+		count += fmt.Sprintf("  search: %s (%d %s)", s.search.text, s.hits, unit)
 	}
 	return fmt.Sprintf("dop  %s  %s  %s", s.subject(), state, count)
 }
@@ -426,11 +690,21 @@ func (s *logs) subject() string {
 func (s *logs) header(*Model) string { return "" }
 
 func (s *logs) help(*Model) string {
-	return s.filter.help("? help  ↑↓ move  f pause  G newest  / filter  q back")
+	switch {
+	case s.search.typing:
+		return s.search.prompt("search")
+	case s.notice != "":
+		return s.notice
+	}
+	full := "S since start"
+	if s.full {
+		full = "S last lines"
+	}
+	return s.filter.help("? help  ↑↓ move  / search  n next  N previous  & filter  " + full + "  f pause  G newest  q back")
 }
 
 func (s *logs) lines(m *Model, height int) []string {
-	if len(s.rows) == 0 {
+	if s.count() == 0 {
 		notice := "no log output yet"
 		if len(s.buf) > 0 {
 			notice = "no matching lines"
@@ -438,15 +712,95 @@ func (s *logs) lines(m *Model, height int) []string {
 		return []string{styled(table.Dim, m.fit(notice))}
 	}
 	var out []string
-	for i := s.list.offset; i < len(s.rows) && len(out) < height; i++ {
-		r := s.rows[i]
-		cols, cells := lineCols(m.width), []table.Cell{table.Text(r.text)}
-		if r.member != nil {
-			cols, cells = s.cols, s.cells(r)
-		}
-		out = append(out, m.row(cols, cells, r.style, s.list.is(i)))
+	for i := s.offset; i < s.count() && len(out) < height; i++ {
+		out = append(out, s.line(m, s.row(i), i == s.cursor))
 	}
 	return out
+}
+
+// line renders a row. The selected one is reversed except for its matches.
+func (s *logs) line(m *Model, r *logRow, selected bool) string {
+	var b strings.Builder
+	write := func(st table.Style, text string) {
+		switch {
+		case text == "":
+		case selected && st != styleMatch:
+			b.WriteString(styleSelected.Render(text))
+		case st == table.Plain:
+			b.WriteString(text)
+		default:
+			b.WriteString(styled(st, text))
+		}
+	}
+	width := m.width
+	if r.member != nil && s.prefixed() {
+		if names := s.cols[0].Width; names > 0 {
+			write(r.member.style, table.Pad(r.member.name, names-len(" |"), false)+" |")
+			write(table.Plain, " ")
+		}
+		width = s.cols[1].Width
+	}
+	var found [][2]int
+	if r != s.end {
+		found = matches(r.text, s.applied.search)
+	}
+	for _, span := range highlight(r.text, found, width) {
+		write(cmp.Or(span.Style, r.style), span.Text)
+	}
+	return b.String()
+}
+
+// highlight fits text into width cells and sets the byte ranges of found
+// apart. The "…" of a cut text stands for the matches cut off.
+func highlight(text string, found [][2]int, width int) []table.Span {
+	const dots = "…"
+	fitted := table.Pad(text, width, false)
+	kept := len(fitted)
+	cut := runewidth.StringWidth(text) > width
+	if cut {
+		kept = strings.LastIndex(fitted, dots)
+	}
+	var out []table.Span
+	at := 0
+	for _, f := range found {
+		from, to := min(f[0], kept), f[1]
+		if to > kept {
+			to = kept + len(dots)
+		}
+		if from = max(from, at); from >= to {
+			continue
+		}
+		out = append(out, table.Span{Text: fitted[at:from]}, table.Span{Text: fitted[from:to], Style: styleMatch})
+		at = to
+	}
+	return append(out, table.Span{Text: fitted[at:]})
+}
+
+// matches returns the byte ranges of text that match needle, which is in
+// lower case.
+func matches(text, needle string) [][2]int {
+	if needle == "" {
+		return nil
+	}
+	var lower []byte
+	var origin []int // offset in text of each byte of lower
+	for i, r := range text {
+		lower = utf8.AppendRune(lower, unicode.ToLower(r))
+		for len(origin) < len(lower) {
+			origin = append(origin, i)
+		}
+	}
+	origin = append(origin, len(text))
+	var out [][2]int
+	for at := 0; ; {
+		i := bytes.Index(lower[at:], []byte(needle))
+		if i < 0 {
+			return out
+		}
+		from := at + i
+		at = from + len(needle)
+		out = append(out, [2]int{origin[from], origin[at]})
+	}
 }
 
 // stripEscapes removes ANSI escape sequences from s and expands tabs to

@@ -239,15 +239,22 @@ func (a *Amounts) add(b Amounts) {
 // otherwise. key is from IfaceKey or EndpointKey. ok is false when there is
 // nothing to show. Denied values are the caller's to mark.
 func (t Totals) Traffic(key string, r sample.IfRate) (rx, tx string, ok bool) {
-	switch {
-	case r.Denied:
+	in, out, ok := t.traffic(key, r)
+	if !ok {
 		return "", "", false
-	case t.Mode == Rates && r.NoRates:
-		return "", "", false
-	case t.Mode == Rates:
-		return Bytes(r.Rx), Bytes(r.Tx), true
 	}
-	return Bytes(float64(t.amount(key+"rx", r.RxBytes))), Bytes(float64(t.amount(key+"tx", r.TxBytes))), true
+	return Bytes(in), Bytes(out), true
+}
+
+// traffic returns the values Traffic formats.
+func (t Totals) traffic(key string, r sample.IfRate) (rx, tx float64, ok bool) {
+	switch {
+	case r.Denied || t.Mode == Rates && r.NoRates:
+		return 0, 0, false
+	case t.Mode == Rates:
+		return r.Rx, r.Tx, true
+	}
+	return float64(t.amount(key+"rx", r.RxBytes)), float64(t.amount(key+"tx", r.TxBytes)), true
 }
 
 // CPUTime formats a CPU time like "12.3s", "4m05s", "1h23m", "2d03h", from

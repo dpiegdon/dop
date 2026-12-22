@@ -2,7 +2,10 @@
 // tree and /proc, and turns counters into rates between successive samples.
 package sample
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 // Config says where the kernel interfaces are mounted.
 type Config struct {
@@ -59,6 +62,68 @@ type Metrics struct {
 	CPUTime                       time.Duration
 	DiskReadBytes, DiskWriteBytes uint64
 	NetRxBytes, NetTxBytes        uint64
+
+	Memory Memory
+	PSI    PSI
+}
+
+// Value is a number that is unknown unless OK is set.
+type Value struct {
+	N  uint64
+	OK bool
+}
+
+// NoLimit is the value of a limit that is known to be unset.
+const NoLimit = math.MaxUint64
+
+// Memory is a container's memory by kind, in bytes, and its memory events.
+type Memory struct {
+	Current Value // all memory charged, with inactive page cache
+	Peak    Value // highest Current
+
+	Anon                     Value
+	File                     Value // page cache, with Shmem
+	ActiveFile, InactiveFile Value
+	Shmem                    Value
+	Kernel                   Value
+	Sock                     Value
+
+	Swap      Value
+	SwapLimit Value // NoLimit when unset
+
+	Events MemoryEvents
+}
+
+// MemoryEvents counts the entries of memory.events since the cgroup was
+// created.
+type MemoryEvents struct {
+	Low, High, Max, OOM, OOMKill Value
+}
+
+// PSI is a container's pressure stall information.
+type PSI struct {
+	CPU, Memory, IO Pressure
+}
+
+// Pressure says how long tasks waited for one resource: at least one task
+// (Some), or all of them at once (Full).
+type Pressure struct {
+	Some, Full Stall
+}
+
+// Stall is one line of a pressure file, unknown unless OK is set.
+type Stall struct {
+	OK bool
+	// Avg10, Avg60 and Avg300 are the percentage of time stalled over the
+	// last 10, 60 and 300 seconds.
+	Avg10, Avg60, Avg300 float64
+	TotalUsec            uint64
+}
+
+// Highest returns the largest Some.Avg10 of the three resources, 0 if none
+// is known.
+func (p *PSI) Highest() float64 {
+	return max(p.CPU.Some.Avg10, p.Memory.Some.Avg10, p.IO.Some.Avg10)
 }
 
 // Host is the machine-wide usage at a sample.

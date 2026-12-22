@@ -194,8 +194,11 @@ func TestProcTotals(t *testing.T) {
 	if got := pids(ProcOptions{Sort: ProcCPU, Totals: start}); got != "[1 2 3]" {
 		t.Errorf("by CPU time: %s", got)
 	}
-	if got := pids(ProcOptions{Sort: ProcIO, Totals: start}); got != "[2 1 3]" {
-		t.Errorf("by I/O total: %s", got)
+	if got := pids(ProcOptions{Sort: ProcRead, Totals: start}); got != "[2 1 3]" {
+		t.Errorf("by bytes read: %s", got)
+	}
+	if got := pids(ProcOptions{Sort: ProcWrite, Totals: start}); got != "[1 2 3]" {
+		t.Errorf("by bytes written: %s", got)
 	}
 
 	snap := Snapshot{Time: totalsTime, ProcsFor: "c", ProcsOK: true, Procs: procs}
@@ -219,7 +222,7 @@ func TestProcTotals(t *testing.T) {
 	if c := ProcColsFor(SinceSwitch); c[4].Title != "TIME" || c[7].Title != "READ" || c[8].Title != "WRITE" {
 		t.Errorf("titles %v", c)
 	}
-	if ProcIO.Title(SinceStart) != "WRITE" || ProcCPU.Title(Rates) != "CPU%" {
+	if ProcRead.Title(SinceStart) != "READ" || ProcWrite.Title(SinceStart) != "WRITE" || ProcCPU.Title(Rates) != "CPU%" {
 		t.Error("process sort titles")
 	}
 }
@@ -277,10 +280,10 @@ func TestTrafficTotals(t *testing.T) {
 		IfRates:  map[string]sample.IfRate{"br-0123456789ab": first},
 	}
 	traffic6 := func(rows []ResourceRow) string { return rows[len(rows)-1].Cells[6][0].Text }
-	if got := traffic6(NetworkRows(nets, "", nil)); got != "" {
+	if got := traffic6(NetworkRows(nets, ResourceOptions{})); got != "" {
 		t.Errorf("rates before there are any: %q", got)
 	}
-	if got := traffic6(NetworkRowsFor(nets, "", nil, Totals{Mode: SinceStart})); got != "900/2.0K" {
+	if got := traffic6(NetworkRows(nets, ResourceOptions{Totals: Totals{Mode: SinceStart}})); got != "900/2.0K" {
 		t.Errorf("totals: %q", got)
 	}
 }

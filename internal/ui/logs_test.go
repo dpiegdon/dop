@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/table"
@@ -238,7 +239,7 @@ func TestLogsCursor(t *testing.T) {
 		t.Helper()
 		s := r.logs()
 		got := "hidden"
-		if i := s.list.index(); i >= 0 {
+		if i := s.cursor; i >= 0 {
 			got = strings.TrimPrefix(s.rows[i].text, "line ")
 		}
 		if got != want {
@@ -269,13 +270,13 @@ func TestLogsFilter(t *testing.T) {
 	r := newLogRun(t, 140, 6)
 	r.open()
 	r.emit(docker.LogLine{Text: "GET /"}, docker.LogLine{Text: "error: Foo"}, docker.LogLine{Text: "POST /foo"})
-	r.press("/", "F", "O", "O")
+	r.press("&", "F", "O", "O")
 	r.wantBody("while typing", "error: Foo,POST /foo")
 	r.press("enter")
 	wantView(t, r.m, "2 of 3 lines", "filter: FOO")
 	r.emit(docker.LogLine{Text: "nothing"}, docker.LogLine{Text: "more foo"})
 	r.wantBody("new lines", "error: Foo,POST /foo,more foo")
-	r.press("/", "x")
+	r.press("&", "x")
 	r.wantBody("no match", "no matching lines")
 	r.press("esc")
 	r.wantBody("cleared", "error: Foo,POST /foo,nothing,more foo")
@@ -513,7 +514,7 @@ func TestGroupLogsPrefixAndOrder(t *testing.T) {
 
 	r.use("shop-db").emit(docker.LogLine{Text: "no time", Stderr: true})
 	r.use("shop-web-1").emit(at(10, "later"))
-	r.press("/", "l", "a", "t", "enter")
+	r.press("&", "l", "a", "t", "enter")
 	r.wantBody("later", "shop-web-1 | later")
 	r.press("esc")
 	s := r.logs()
@@ -642,7 +643,7 @@ func TestGroupLogsFilterMatchesName(t *testing.T) {
 	r := openGroup(t, 100, 1, 3)
 	r.use("shop-db").emit(at(0, "x"), at(1, "y"))
 	r.use("shop-web-1").emit(at(2, "z"), at(3, "to DB"))
-	r.press("/", "d", "b", "enter")
+	r.press("&", "d", "b", "enter")
 	r.wantBody("filtered", "shop-db    | x,shop-db    | y,shop-web-1 | to DB")
 }
 
@@ -665,5 +666,386 @@ func TestGroupLogsWidth(t *testing.T) {
 		if width == 60 {
 			wantView(t, r.m, long[:23]+"… | short", "shop-界"+strings.Repeat(" ", 17)+" | 界")
 		}
+	}
+}
+
+// texts returns lines with the given texts.
+func texts(lines ...string) []docker.LogLine {
+	var out []docker.LogLine
+	for _, l := range lines {
+		out = append(out, docker.LogLine{Text: l})
+	}
+	return out
+}
+
+// colours turns on ANSI colours for a test.
+func colours(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(2) // termenv.ANSI
+	t.Cleanup(func() { lipgloss.SetColorProfile(old) })
+}
+
+// wantCurrent checks the text under the cursor, "" when it is hidden.
+func (r *logRun) wantCurrent(what, want string) {
+	r.t.Helper()
+	s, got := r.logs(), ""
+	if s.cursor >= 0 {
+		got = s.row(s.cursor).text
+	}
+	if got != want {
+		r.t.Errorf("%s: cursor on %q, want %q", what, got, want)
+	}
+}
+
+func TestLogsSearchJumps(t *testing.T) {
+	r := newLogRun(t, 140, 5) // three log lines
+	r.open()
+	r.emit(texts("foo 1", "a", "b", "Foo 2", "c", "d", "foo 3", "e", "f", "g")...)
+	r.press("/", "f", "O", "o")
+	wantView(t, r.m, "following", "search: fOo (3 matches)", "search: fOo█")
+	r.wantBody("typing does not filter", "e,f,g")
+	r.press("enter")
+	r.wantCurrent("enter", "foo 3")
+	r.wantBody("enter", "foo 3,e,f")
+	wantView(t, r.m, "paused  10 lines  search: fOo (3 matches)")
+
+	r.press("n")
+	r.wantCurrent("n on the newest", "foo 3")
+	wantView(t, r.m, "no newer match")
+	r.press("N")
+	r.wantCurrent("N", "Foo 2")
+	rejectView(t, r.m, "no newer match")
+	r.press("N", "N")
+	r.wantCurrent("N on the oldest", "foo 1")
+	wantView(t, r.m, "no older match")
+	r.press("n")
+	r.wantCurrent("n", "Foo 2")
+
+	r.emit(texts("foo 4", "h")...)
+	r.wantCurrent("new lines", "Foo 2")
+	r.wantBody("new lines", "a,b,Foo 2")
+	wantView(t, r.m, "(4 matches)")
+
+	// The current line itself is the nearest match.
+	r.press("/", "enter")
+	r.wantCurrent("same search", "Foo 2")
+
+	r.press("G", "n")
+	r.wantCurrent("n while following", "")
+	wantView(t, r.m, "following", "no newer match")
+	r.press("N")
+	r.wantCurrent("N while following", "foo 4")
+
+	r.press("/", "x", "enter")
+	r.wantCurrent("no match", "foo 4")
+	wantView(t, r.m, "(0 matches)", "no match")
+}
+
+func TestLogsSearchHiddenCursor(t *testing.T) {
+	r := newLogRun(t, 140, 5)
+	r.open()
+	r.emit(texts("x1", "x2", "x3", "x4", "x5")...)
+	r.press("/", "x", "enter", "G", "f", "n")
+	r.wantCurrent("n takes the first visible", "x3")
+	r.press("G", "f", "N")
+	r.wantCurrent("N takes the last visible", "x5")
+	r.press("G", "g", "/", "enter")
+	r.wantCurrent("enter takes the last visible", "x3")
+	r.press("esc", "n")
+	wantView(t, r.m, "paused  5 lines ")
+	r.wantCurrent("n without a search", "x3")
+}
+
+func TestLogsSearchWithFilter(t *testing.T) {
+	r := newLogRun(t, 140, 8)
+	r.open()
+	r.emit(texts("get a", "put a", "get b", "get a", "put b")...)
+	r.press("&", "g", "e", "t", "enter", "/", "a", "enter")
+	r.wantBody("filtered", "get a,get b,get a")
+	wantView(t, r.m, "3 of 5 lines  search: a (2 matches)", "filter: get")
+	r.press("N")
+	if s := r.logs(); s.cursor != 0 {
+		t.Errorf("N led to row %d, want 0", s.cursor)
+	}
+	r.emit(texts("put a", "get a")...)
+	wantView(t, r.m, "4 of 7 lines  search: a (3 matches)")
+
+	r.press("esc")
+	rejectView(t, r.m, "search:")
+	wantView(t, r.m, "filter: get")
+	r.press("esc")
+	wantView(t, r.m, "7 lines")
+	r.wantCurrent("esc keeps the cursor", "get a")
+	r.press("esc")
+	if len(r.m.stack) != 0 {
+		t.Errorf("the third esc left %T in front", r.m.top())
+	}
+}
+
+func TestLogsPromptsTakeAllKeys(t *testing.T) {
+	r := newLogRun(t, 140, 8)
+	r.open()
+	r.press("/", "q", "&", "S", "n", "esc", "&", "/", "q")
+	if s := r.logs(); s.search.text != "" || s.filter.text != "/q" || s.full {
+		t.Errorf("search %q, filter %q, full %v", s.search.text, s.filter.text, s.full)
+	}
+	r.press("enter", "q")
+	if len(r.m.stack) != 0 {
+		t.Error("q should close the log with a filter set")
+	}
+}
+
+// The place in the log survives a filter that matches nothing.
+func TestLogsFilterKeepsPlace(t *testing.T) {
+	r := newLogRun(t, 140, 5)
+	r.open()
+	r.emit(numbered(1, 10)...)
+	r.press("up", "up", "up", "up", "&", "x", "esc")
+	r.wantCurrent("cleared", "line 006")
+	r.wantBody("cleared", "006,007,008")
+}
+
+func TestLogsHighlight(t *testing.T) {
+	colours(t)
+	const on, off = "\x1b[30;43m", "\x1b[0m"
+	r := newLogRun(t, 60, 8)
+	r.open()
+	r.emit(docker.LogLine{Text: "a \x1b[31mFoo\x1b[0m foo"}, docker.LogLine{Text: "bad foo", Stderr: true}, docker.LogLine{Text: "end"})
+	r.press("/", "f", "o", "o")
+	view := r.m.View()
+	for _, want := range []string{"a " + on + "Foo" + off + " " + on + "foo" + off, "\x1b[33mbad " + off + on + "foo" + off} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q:\n%q", want, view)
+		}
+	}
+	r.press("enter")
+	if view, want := r.m.View(), "\x1b[7mbad "+off+on+"foo"+off+"\x1b[7m "; !strings.Contains(view, want) {
+		t.Errorf("selected line lacks %q:\n%q", want, view)
+	}
+	r.wantBody("text", "a Foo foo,bad foo,end")
+}
+
+func TestGroupLogsHighlight(t *testing.T) {
+	colours(t)
+	r := openGroup(t, 60, 1, 3)
+	r.use("shop-db").emit(at(0, "db up"), docker.LogLine{Time: logEpoch, Text: strings.Repeat("long ", 20) + "db", Stderr: true})
+	r.use("shop-web-1").emit(at(1, strings.Repeat("界db", 40)), at(2, "none"))
+	before := stripANSI(r.m.View())
+	r.press("/", "d", "b", "enter")
+	view := r.m.View()
+	// The name is not searched and keeps its colour.
+	members := r.logs().members
+	db := members[slices.IndexFunc(members, func(c *logMember) bool { return c.name == "shop-db" })]
+	if want := styled(db.style, "shop-db    |"); !strings.Contains(view, want+" "+styled(styleMatch, "db")+" up") {
+		t.Errorf("view lacks the coloured name and match:\n%q", view)
+	}
+	if !strings.Contains(view, styled(styleMatch, "…")) {
+		t.Errorf("a match in the cut part should highlight the dots:\n%q", view)
+	}
+	if s := r.logs(); s.hits != 3 {
+		t.Errorf("%d matches, want 3", s.hits)
+	}
+	wantWidth(t, "search", r.m, 60)
+	body := func(v string) string { _, v, _ = strings.Cut(v, "\n"); return v[:strings.LastIndex(v, "\n")] }
+	for i, l := range strings.Split(body(stripANSI(view)), "\n") {
+		if want := strings.Split(body(before), "\n")[i]; strings.TrimRight(l, " ") != strings.TrimRight(want, " ") {
+			t.Errorf("highlighting changed line %d from %q to %q", i, want, l)
+		}
+	}
+}
+
+func TestHighlight(t *testing.T) {
+	for _, tt := range []struct {
+		text, needle string
+		width        int
+		want         string // matches in brackets
+	}{
+		{"abcabc", "bc", 8, "a[bc]a[bc]  "},
+		{"aaa", "aa", 3, "[aa]a"},
+		{"abcdef", "ef", 5, "abcd[…]"},
+		{"abcdef", "de", 5, "abc[d…]"},
+		{"abcdefefef", "ef", 5, "abcd[…]"},
+		{"abcdef", "ab", 5, "[ab]cd…"},
+		{"İKx ȺX", "x", 9, "İK[x] Ⱥ[X]   "}, // lower case differs in length
+		{"界界界", "界", 4, "[界][…] "},
+		{"a…b…c", "b", 4, "a…[b]…"},
+		{"abc", "", 4, "abc "},
+		{"abc", "a", 1, "[…]"},
+	} {
+		got := ""
+		for _, s := range highlight(tt.text, matches(tt.text, tt.needle), tt.width) {
+			if s.Style == styleMatch {
+				s.Text = "[" + s.Text + "]"
+			}
+			got += s.Text
+		}
+		if got != tt.want {
+			t.Errorf("%q in %q at width %d: %q, want %q", tt.needle, tt.text, tt.width, got, tt.want)
+		}
+	}
+}
+
+func TestLogsSinceStart(t *testing.T) {
+	r := newLogRun(t, 140, 5)
+	r.open()
+	r.emit(numbered(1, 10)...)
+	r.press("up", "&", "l", "enter", "/", "9", "enter")
+	tail := r.logCall
+	r.press("S")
+	wantView(t, r.m, "following  0 of 0 lines since start  search: 9 (0 matches)", "S last lines")
+	r.waitCalls(2)
+	if tail.ctx.Err() == nil {
+		t.Error("S did not cancel the previous stream")
+	}
+	started := r.m.snap.Entries[2].C.StartedAt
+	if want := (docker.LogOptions{Tail: -1, Since: started, TTY: true}); r.id != "solo" || started.IsZero() || r.opts != want {
+		t.Errorf("Logs called with id %q, %+v, want %+v", r.id, r.opts, want)
+	}
+	r.emit(numbered(1, 100)...)
+	wantView(t, r.m, "following  99 of 99 lines since start  search: 9 (19 matches)")
+	r.wantBody("since start", "097,098,099")
+	r.press("N", "N")
+	r.wantCurrent("N", "line 098")
+
+	r.press("S")
+	r.waitCalls(3)
+	if r.opts != (docker.LogOptions{Tail: 200, TTY: true}) {
+		t.Errorf("back to the tail with %+v", r.opts)
+	}
+	r.emit(numbered(50, 52)...)
+	r.wantBody("tail", "050,051")
+	rejectView(t, r.m, "lines since start")
+}
+
+// Lines read from a stream before S must not show up after it.
+func TestLogsSinceStartIgnoresOldStream(t *testing.T) {
+	r := newLogRun(t, 140, 5)
+	r.open()
+	s := r.logs()
+	old := logMsg{feed: s.feed, items: []logItem{{member: s.members[0], line: docker.LogLine{Text: "old"}}, {member: s.members[0], ended: true}}}
+	r.press("S")
+	r.send(old)
+	if len(s.buf) != 0 || s.end != nil || !s.members[0].open {
+		t.Errorf("%d lines, end %v, open %v", len(s.buf), s.end, s.members[0].open)
+	}
+}
+
+func TestLogsSinceStartCap(t *testing.T) {
+	r := newLogRun(t, 140, 5)
+	r.open()
+	r.press("S", "/", "0", "0", "0", "enter")
+	r.waitCalls(2)
+	s := r.logs()
+	n := 0
+	add := func(lines int) {
+		msg := logMsg{feed: s.feed}
+		for range lines {
+			msg.items = append(msg.items, logItem{member: s.members[0], line: docker.LogLine{Text: fmt.Sprintf("line %06d", n)}})
+			n++
+		}
+		r.send(msg)
+	}
+	for n < logFullCapacity {
+		add(logFullBatch)
+	}
+	wantView(t, r.m, "200000 lines since start  search: 000 (1460 matches)")
+	r.wantBody("full", "199997,199998,199999")
+	r.press("N")
+	r.wantCurrent("N", "line 199000")
+	add(1500)
+	if len(s.buf) != logFullCapacity || s.buf[0].text != "line 001500" {
+		t.Errorf("%d lines from %q", len(s.buf), s.buf[0].text)
+	}
+	wantView(t, r.m, "200000 lines since start (oldest dropped)")
+	r.wantCurrent("after dropping", "line 199000")
+	hits := 0
+	for _, row := range s.buf {
+		if strings.Contains(row.text, "000") {
+			hits++
+		}
+	}
+	if s.hits != hits {
+		t.Errorf("%d matches counted, want %d", s.hits, hits)
+	}
+}
+
+func TestGroupLogsSinceStart(t *testing.T) {
+	r := openGroup(t, 120, 1, 3)
+	entries := groupEntries()
+	for i, e := range entries {
+		e.C.StartedAt = logEpoch.Add(-time.Duration(i) * time.Hour)
+	}
+	r.snapshot(entries...)
+	r.press("S")
+	r.waitCalls(6)
+	for _, e := range entries[:3] {
+		want := docker.LogOptions{Tail: -1, Since: e.C.StartedAt, Timestamps: true}
+		if r.use(e.C.ID); r.opts != want {
+			t.Errorf("%s: %+v, want %+v", r.id, r.opts, want)
+		}
+	}
+	r.use("shop-web-1").emit(at(1, "a"), at(4, "b"))
+	r.use("shop-db").emit(at(0, "c"), at(4, "d"), at(9, "e"))
+	r.wantBody("merged", "shop-db    | c,shop-web-1 | a,shop-web-1 | b,shop-db    | d,shop-db    | e")
+	wantView(t, r.m, "(3 containers)  following  5 lines since start")
+
+	// One that starts later is shown from its start.
+	late := member("shop-new", "shop", "new", "running", logEpoch.Add(time.Minute))
+	r.snapshot(append(entries, late)...)
+	r.waitCalls(7)
+	if want := (docker.LogOptions{Tail: -1, Since: late.C.StartedAt, Timestamps: true}); r.id != "shop-new" || r.opts != want {
+		t.Errorf("joined %s with %+v", r.id, r.opts)
+	}
+
+	r.press("S")
+	r.waitCalls(11)
+	for _, c := range r.calls[7:] {
+		if c.opts != (docker.LogOptions{Tail: 50, Timestamps: true}) {
+			t.Errorf("back to the tail of %s with %+v", c.id, c.opts)
+		}
+	}
+}
+
+// A paused cursor on the closing line stays at the end when it goes away.
+func TestGroupLogsCursorOnClosingLine(t *testing.T) {
+	r := openGroup(t, 100, 6, 1)
+	r.emit(at(0, "a"), at(1, "b"))
+	r.finish(nil)
+	r.press("up")
+	r.wantCurrent("up", "— log stream ended —")
+	entries := groupEntries()
+	entries[3].C.StartedAt = logEpoch.Add(time.Hour)
+	r.snapshot(entries...)
+	r.waitCalls(2)
+	r.wantCurrent("restarted", "b")
+}
+
+// Backlogs of several containers arrive one after the other and overlap.
+func BenchmarkGroupLogsBacklog(b *testing.B) {
+	const lines, members = 60000, 3
+	for b.Loop() {
+		m := New(table.Options{}, Deps{})
+		var ids []string
+		for i := range members {
+			ids = append(ids, fmt.Sprint("c", i))
+		}
+		s := newGroupLogs("shop", ids).(*logs)
+		s.full = true
+		m.push(s)
+		s.filter.text, s.search.text = "e", "timeout"
+		for _, c := range s.members {
+			for n := 0; n < lines; n += logBatch {
+				msg := logMsg{feed: s.feed}
+				for i := range logBatch {
+					msg.items = append(msg.items, logItem{member: c, line: at(n+i, "GET /some/path of usual length, answered within 12 ms")})
+				}
+				s.message(&m, msg)
+				m.pending = nil
+			}
+		}
+		if len(s.rows) != lines*members {
+			b.Fatalf("%d rows", len(s.rows))
+		}
+		s.close(&m)
 	}
 }

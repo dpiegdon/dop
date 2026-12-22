@@ -23,6 +23,76 @@ type ResourceRow struct {
 	Cells []Cell
 }
 
+// ResourceSort selects what networks, volumes and images are ordered by.
+type ResourceSort int
+
+// Resource sort keys. Each list supports those in its NetworkKeys,
+// VolumeKeys or ImageKeys.
+const (
+	ResourceName ResourceSort = iota
+	ResourceContainers
+	ResourceTraffic
+	ResourceSize
+	ResourceAge
+)
+
+// Ascending reports whether the natural order of k is ascending.
+func (k ResourceSort) Ascending() bool { return k == ResourceName || k == ResourceAge }
+
+// ResourceKey is a sort key as one of the lists shows it.
+type ResourceKey struct {
+	Sort  ResourceSort
+	Name  string
+	Title string // of the column it sorts by
+}
+
+// NetworkKeys returns the sort keys of the network list in the order the UI
+// cycles through them, the default first.
+func NetworkKeys() []ResourceKey {
+	return []ResourceKey{
+		{ResourceName, "name", "NAME"},
+		{ResourceContainers, "containers", "CTRS"},
+		{ResourceTraffic, "traffic", trafficTitle},
+	}
+}
+
+// VolumeKeys returns the sort keys of the volume list; see NetworkKeys.
+func VolumeKeys() []ResourceKey {
+	return []ResourceKey{
+		{ResourceName, "name", "NAME"},
+		{ResourceSize, "size", "SIZE"},
+		{ResourceContainers, "used by", "USED BY"},
+	}
+}
+
+// ImageKeys returns the sort keys of the image list; see NetworkKeys.
+func ImageKeys() []ResourceKey {
+	return []ResourceKey{
+		{ResourceName, "name", "IMAGE"},
+		{ResourceSize, "size", "SIZE"},
+		{ResourceAge, "age", "AGE"},
+		{ResourceContainers, "containers", "CTRS"},
+	}
+}
+
+// ResourceOptions control how the rows of a resource list are built.
+type ResourceOptions struct {
+	Sort ResourceSort
+	// Reverse flips the natural order. Items whose value is unknown, and
+	// untagged images when sorting by name, stay last.
+	Reverse bool
+	// Filter is a case-insensitive substring of a network's or volume's
+	// name, driver or project, or of any tag of an image.
+	Filter     string
+	UnusedOnly bool            // volumes and images: hide those containers use
+	Collapsed  map[string]bool // group keys whose members are hidden
+	// Totals selects rates or totals for the traffic of networks, shown
+	// and sorted by.
+	Totals Totals
+}
+
+const trafficTitle = "TRAFFIC rx/tx"
+
 // NetworkCols returns the columns of the network list; they are the same in
 // every mode.
 func NetworkCols() []Col {
@@ -33,7 +103,7 @@ func NetworkCols() []Col {
 		{Title: "GATEWAY", Width: 15, Prio: 3},
 		{Title: "FLAGS", Width: 8, Prio: 4},
 		{Title: "CTRS", Width: 5, Right: true},
-		{Title: "TRAFFIC rx/tx", Width: 13, Right: true, Prio: 2},
+		{Title: trafficTitle, Width: 14, Right: true, Prio: 2},
 	}
 }
 
@@ -43,7 +113,7 @@ func VolumeCols() []Col {
 		{Title: "NAME", Width: 16, Flex: true},
 		{Title: "DRIVER", Width: 8},
 		{Title: "SIZE", Width: 7, Right: true},
-		{Title: "USED BY", Width: 7, Right: true},
+		{Title: "USED BY", Width: 8, Right: true},
 		{Title: "STATUS", Width: 8, Prio: 2},
 	}
 }
@@ -60,15 +130,8 @@ func ImageCols() []Col {
 	}
 }
 
-// NetworkRows returns the network list grouped by compose project, with
-// rates. filter is a case-insensitive substring of name, driver or project;
-// the members of the groups in collapsed are left out.
-func NetworkRows(snap Snapshot, filter string, collapsed map[string]bool) []ResourceRow {
-	return NetworkRowsFor(snap, filter, collapsed, Totals{})
-}
-
-// NetworkRowsFor is NetworkRows with the traffic shown as tot says.
-func NetworkRowsFor(snap Snapshot, filter string, collapsed map[string]bool, tot Totals) []ResourceRow {
+// NetworkRows returns the network list grouped by compose project.
+func NetworkRows(snap Snapshot, opts ResourceOptions) []ResourceRow {
 	attached := map[string]int{}
 	for _, e := range snap.Entries {
 		for _, ep := range e.C.Networks {
@@ -77,7 +140,7 @@ func NetworkRowsFor(snap Snapshot, filter string, collapsed map[string]bool, tot
 	}
 	var items []resource
 	for _, n := range snap.Networks {
-		if !contains(filter, n.Name, n.Driver, n.Project()) {
+		if !contains(opts.Filter, n.Name, n.Driver, n.Project()) {
 			continue
 		}
 		var subnet, gateway, flags, traffic string
@@ -88,29 +151,32 @@ func NetworkRowsFor(snap Snapshot, filter string, collapsed map[string]bool, tot
 		if n.Internal {
 			flags = "internal"
 		}
+		sum := -1.0
 		name := NetworkInterface(n)
 		if r, ok := snap.IfRates[name]; ok {
-			if rx, tx, ok := tot.Traffic(IfaceKey(name), r); ok {
-				traffic = rx + "/" + tx
+			if rx, tx, ok := opts.Totals.traffic(IfaceKey(name), r); ok {
+				traffic = Bytes(rx) + "/" + Bytes(tx)
+				sum = rx + tx
 			}
 		}
 		items = append(items, resource{
 			key: "n:" + n.ID, id: n.ID, project: n.Project(), name: n.Name,
+			users: attached[n.ID], traffic: sum,
 			cells: []Cell{
 				Text(n.Driver), Text(subnet), Text(gateway), Text(flags),
 				Text(fmt.Sprint(attached[n.ID])), Text(traffic),
 			},
 		})
 	}
-	return group(items, collapsed)
+	return group(items, opts)
 }
 
-// VolumeRows returns the volume list; see NetworkRows.
-func VolumeRows(snap Snapshot, filter string, collapsed map[string]bool) []ResourceRow {
+// VolumeRows returns the volume list grouped by compose project.
+func VolumeRows(snap Snapshot, opts ResourceOptions) []ResourceRow {
 	users := volumeUsers(snap)
 	var items []resource
 	for _, v := range snap.Volumes {
-		if !contains(filter, v.Name, v.Driver, v.Project()) {
+		if opts.UnusedOnly && users[v.Name] > 0 || !contains(opts.Filter, v.Name, v.Driver, v.Project()) {
 			continue
 		}
 		size := "…"
@@ -123,47 +189,39 @@ func VolumeRows(snap Snapshot, filter string, collapsed map[string]bool) []Resou
 		}
 		items = append(items, resource{
 			key: "v:" + v.Name, id: v.Name, project: v.Project(), name: v.Name,
+			users: users[v.Name], size: v.Size,
 			cells: []Cell{Text(v.Driver), Text(size), Text(fmt.Sprint(users[v.Name])), status},
 		})
 	}
-	return group(items, collapsed)
+	return group(items, opts)
 }
 
-// ImageRows returns the image list sorted by first tag with dangling images
-// last. filter is a case-insensitive substring of any tag.
-func ImageRows(snap Snapshot, filter string) []ResourceRow {
-	var images []*docker.Image
-	for _, img := range snap.Images {
-		if contains(filter, img.Tags...) {
-			images = append(images, img)
-		}
-	}
-	slices.SortFunc(images, func(a, b *docker.Image) int {
-		switch {
-		case a.Dangling() && !b.Dangling():
-			return 1
-		case b.Dangling() && !a.Dangling():
-			return -1
-		case a.Dangling():
-			return cmp.Compare(a.ID, b.ID)
-		}
-		return cmp.Or(cmp.Compare(a.Tags[0], b.Tags[0]), cmp.Compare(a.ID, b.ID))
-	})
+// ImageRows returns the image list. The name of an image is its first tag.
+func ImageRows(snap Snapshot, opts ResourceOptions) []ResourceRow {
 	users := imageUsers(snap)
-	rows := make([]ResourceRow, 0, len(images))
-	for _, img := range images {
-		name := Styled("<none>", Dim)
-		if !img.Dangling() {
-			name = Text(img.Tags[0] + more(len(img.Tags)))
+	var items []resource
+	for _, img := range snap.Images {
+		if opts.UnusedOnly && users[img.ID] > 0 || !contains(opts.Filter, img.Tags...) {
+			continue
 		}
-		rows = append(rows, ResourceRow{
-			Key: "i:" + img.ID,
-			ID:  img.ID,
-			Cells: cleanCells([]Cell{
-				name, Text(ShortID(img.ID)), Text(Bytes(float64(img.Size))), Text(age(snap.Time, img.Created)),
+		name, cell := "", Styled("<none>", Dim)
+		if !img.Dangling() {
+			name = img.Tags[0]
+			cell = Text(name + more(len(img.Tags)))
+		}
+		items = append(items, resource{
+			key: "i:" + img.ID, id: img.ID, name: name,
+			users: users[img.ID], size: img.Size, created: img.Created,
+			cells: []Cell{
+				cell, Text(ShortID(img.ID)), Text(Bytes(float64(img.Size))), Text(age(snap.Time, img.Created)),
 				Text(fmt.Sprint(users[img.ID])), imageStatus(snap, img, users[img.ID]),
-			}),
+			},
 		})
+	}
+	sortResources(items, opts)
+	rows := make([]ResourceRow, 0, len(items))
+	for _, it := range items {
+		rows = append(rows, ResourceRow{Key: it.key, ID: it.id, Cells: cleanCells(it.cells)})
 	}
 	return rows
 }
@@ -310,15 +368,70 @@ func imageUsers(snap Snapshot) map[string]int {
 	return users
 }
 
-// resource is a list item before grouping; cells are those after the name.
+// resource is a list item before sorting and grouping.
 type resource struct {
-	key, id, project, name string
-	cells                  []Cell
+	key, id, project string
+	name             string  // "" for a dangling image
+	users            int     // containers using it
+	size             int64   // negative if unknown
+	traffic          float64 // as shown; negative if unknown
+	created          time.Time
+	cells            []Cell // for networks and volumes, those after the name
 }
 
-// group arranges items below a row for each compose project, everything
-// sorted by name and items without a project last.
-func group(items []resource, collapsed map[string]bool) []ResourceRow {
+// value returns what r is ordered by under every key but ResourceName, and
+// whether it is known.
+func (r *resource) value(key ResourceSort) (float64, bool) {
+	switch key {
+	case ResourceContainers:
+		return float64(r.users), true
+	case ResourceTraffic:
+		return r.traffic, r.traffic >= 0
+	case ResourceSize:
+		return float64(r.size), r.size >= 0
+	case ResourceAge:
+		return -float64(r.created.UnixMilli()), hasAge(r.created)
+	}
+	return 0, r.name != ""
+}
+
+// sortResources orders items by opts, ties by name.
+func sortResources(items []resource, opts ResourceOptions) {
+	slices.SortFunc(items, func(a, b resource) int {
+		x, xok := a.value(opts.Sort)
+		y, yok := b.value(opts.Sort)
+		c := 0
+		switch {
+		case xok != yok:
+			return knownFirst(xok)
+		case xok && opts.Sort == ResourceName:
+			c = cmp.Compare(a.name, b.name)
+		case xok:
+			c = cmp.Compare(x, y)
+		}
+		if opts.Sort.Ascending() == opts.Reverse {
+			c = -c
+		}
+		if c == 0 && (a.name == "") != (b.name == "") {
+			return knownFirst(a.name != "")
+		}
+		return cmp.Or(c, cmp.Compare(a.name, b.name), cmp.Compare(a.key, b.key))
+	})
+}
+
+// knownFirst orders two items of which one is known: a if aKnown, else b.
+func knownFirst(aKnown bool) int {
+	if aKnown {
+		return -1
+	}
+	return 1
+}
+
+// group arranges items below a row for each compose project. Projects are
+// sorted by name, items without a project last, and the members of a project
+// by opts.
+func group(items []resource, opts ResourceOptions) []ResourceRow {
+	sortResources(items, opts)
 	groups := map[string][]resource{}
 	for _, it := range items {
 		key := cmp.Or(it.project, StandaloneKey)
@@ -340,15 +453,12 @@ func group(items []resource, collapsed map[string]bool) []ResourceRow {
 		rows = append(rows, ResourceRow{
 			Key:   "g:" + key,
 			Group: key,
-			Cells: cleanCells([]Cell{Styled(foldMarker(collapsed[key])+GroupName(key), Bold)}),
+			Cells: cleanCells([]Cell{Styled(foldMarker(opts.Collapsed[key])+GroupName(key), Bold)}),
 		})
-		if collapsed[key] {
+		if opts.Collapsed[key] {
 			continue
 		}
 		members := groups[key]
-		slices.SortFunc(members, func(a, b resource) int {
-			return cmp.Or(cmp.Compare(a.name, b.name), cmp.Compare(a.key, b.key))
-		})
 		for i, it := range members {
 			branch := "  ├ "
 			if i == len(members)-1 {
@@ -398,8 +508,10 @@ func more(n int) string {
 // age formats the time since t, or returns "" for the Unix epoch, the
 // creation time of many reproducible builds, and anything earlier.
 func age(now, t time.Time) string {
-	if t.Unix() <= 0 {
+	if !hasAge(t) {
 		return ""
 	}
 	return Duration(now.Sub(t))
 }
+
+func hasAge(t time.Time) bool { return t.Unix() > 0 }

@@ -170,3 +170,133 @@ func TestResourceViewsNarrowAndQuit(t *testing.T) {
 		}
 	}
 }
+
+func rs(m Model) *resources { return m.top().(*resources) }
+
+// resourceNames returns the first cell of each row without tree drawing.
+func resourceNames(m Model) string {
+	var out []string
+	for _, r := range rs(m).rows {
+		out = append(out, strings.TrimLeft(r.Cells[0][0].Text, " ├└▼▶"))
+	}
+	return strings.Join(out, ",")
+}
+
+// sortSnapshot has two volumes and networks in one project.
+func sortSnapshot() SnapshotMsg {
+	s := resourceSnapshot()
+	labels := map[string]string{docker.LabelProject: "shop"}
+	s.Networks = append(s.Networks, &docker.Network{ID: "cccc", Name: "shop_back", Driver: "bridge", Labels: labels})
+	s.Volumes = append(s.Volumes, &docker.Volume{Name: "shop_cache", Driver: "local", Labels: labels, Size: 5 << 20},
+		&docker.Volume{Name: "shop_tmp", Driver: "local", Labels: labels, Size: 7 << 20})
+	return s
+}
+
+func titleAndHeader(m Model) (title, header string) {
+	lines := strings.Split(stripANSI(m.View()), "\n")
+	return lines[0], lines[1]
+}
+
+func TestResourceSortKeys(t *testing.T) {
+	for _, tt := range []struct {
+		view  string
+		steps []struct{ key, rows, note, header string }
+	}{
+		{"2", []struct{ key, rows, note, header string }{
+			{"", "shop,shop_back,shop_front,(standalone),bridge", "", "NAME↑"},
+			{"r", "shop,shop_front,shop_back,(standalone),bridge", "sort: name↓", "NAME↓"},
+			{"r", "shop,shop_back,shop_front,(standalone),bridge", "", "NAME↑"},
+			{">", "shop,shop_front,shop_back,(standalone),bridge", "sort: containers↓", "CTRS↓"},
+			{".", "shop,shop_front,shop_back,(standalone),bridge", "sort: traffic↓", "TRAFFIC rx/tx↓"},
+			{">", "shop,shop_back,shop_front,(standalone),bridge", "", "NAME↑"},
+			{"<", "shop,shop_front,shop_back,(standalone),bridge", "sort: traffic↓", "TRAFFIC rx/tx↓"},
+		}},
+		{"3", []struct{ key, rows, note, header string }{
+			{"", "shop,shop_cache,shop_data,shop_tmp,(standalone),scratch", "", "NAME↑"},
+			{">", "shop,shop_tmp,shop_cache,shop_data,(standalone),scratch", "sort: size↓", "SIZE↓"},
+			{"r", "shop,shop_cache,shop_tmp,shop_data,(standalone),scratch", "sort: size↑", "SIZE↑"},
+			{">", "shop,shop_cache,shop_tmp,shop_data,(standalone),scratch", "sort: used by↑", "USED BY↑"},
+			{",", "shop,shop_cache,shop_tmp,shop_data,(standalone),scratch", "sort: size↑", "SIZE↑"},
+		}},
+		{"4", []struct{ key, rows, note, header string }{
+			{"", "postgres:16,shop/web:latest,<none>", "", "IMAGE↑"},
+			{">", "postgres:16,shop/web:latest,<none>", "sort: size↓", "SIZE↓"},
+			{">", "shop/web:latest,postgres:16,<none>", "sort: age↑", "AGE↑"},
+			{">", "postgres:16,<none>,shop/web:latest", "sort: containers↓", "CTRS↓"},
+		}},
+	} {
+		m := send(openResources(Deps{}, 140, tt.view), sortSnapshot())
+		for _, step := range tt.steps {
+			if step.key != "" {
+				m = send(m, key(step.key))
+			}
+			if got := resourceNames(m); got != step.rows {
+				t.Errorf("view %s after %q: rows %q, want %q", tt.view, step.key, got, step.rows)
+			}
+			title, header := titleAndHeader(m)
+			if step.note == "" && strings.Contains(title, "sort:") || !strings.Contains(title, step.note) {
+				t.Errorf("view %s after %q: title %q, want note %q", tt.view, step.key, title, step.note)
+			}
+			if !strings.Contains(header, step.header) {
+				t.Errorf("view %s after %q: header %q, want %q", tt.view, step.key, header, step.header)
+			}
+		}
+	}
+}
+
+func TestResourceSortFollowsTotals(t *testing.T) {
+	s := sortSnapshot()
+	s.IfRates = map[string]sample.IfRate{
+		"br-f0f0f0f0f0f0": {Rx: 9, RxBytes: 100},
+		"br-cccc":         {Rx: 1, RxBytes: 500},
+	}
+	m := send(openResources(Deps{}, 140, "2", "<"), s)
+	if got := resourceNames(m); !strings.HasPrefix(got, "shop,shop_front,shop_back") {
+		t.Errorf("by rate: %q", got)
+	}
+	m = send(m, key("a"), key("a"))
+	if got := resourceNames(m); !strings.HasPrefix(got, "shop,shop_back,shop_front") {
+		t.Errorf("by total: %q", got)
+	}
+}
+
+func TestResourceUnusedOnly(t *testing.T) {
+	for _, tt := range []struct{ view, all, unused string }{
+		{"2", "shop,shop_back,shop_front,(standalone),bridge", ""},
+		{"3", "shop,shop_cache,shop_data,shop_tmp,(standalone),scratch", "shop,shop_cache,shop_tmp,(standalone),scratch"},
+		{"4", "postgres:16,shop/web:latest,<none>", "shop/web:latest"},
+	} {
+		m := send(openResources(Deps{}, 140, tt.view), sortSnapshot(), key("u"))
+		want := tt.unused
+		if want == "" {
+			want = tt.all
+		}
+		title, _ := titleAndHeader(m)
+		if got := resourceNames(m); got != want || strings.Contains(title, "unused only") != (tt.unused != "") {
+			t.Errorf("view %s after u: rows %q, want %q; title %q", tt.view, got, want, title)
+		}
+		m = send(m, key("u"))
+		if title, _ = titleAndHeader(m); resourceNames(m) != tt.all || strings.Contains(title, "unused only") {
+			t.Errorf("view %s after a second u: rows %q, title %q", tt.view, resourceNames(m), title)
+		}
+	}
+}
+
+func TestResourceCursorFollowsRowAcrossResort(t *testing.T) {
+	m := send(openResources(Deps{}, 140, "3"), sortSnapshot(), key("down"), key("down")) // onto shop_cache
+	for _, k := range []string{">", "r", "<"} {
+		m = send(m, key(k))
+		if r := rs(m).current(); r == nil || r.ID != "shop_cache" {
+			t.Errorf("after %q the cursor is on %+v", k, r)
+		}
+	}
+}
+
+func TestResourceTitleFits(t *testing.T) {
+	for _, keys := range [][]string{{"2", "<", "a"}, {"3", "<", "u"}, {"4", "<", "u"}} {
+		m := send(openResources(Deps{}, 100, keys...), sortSnapshot())
+		if title, _ := titleAndHeader(m); strings.Contains(title, "…") {
+			t.Errorf("%v: title is cut: %q", keys, title)
+		}
+	}
+}

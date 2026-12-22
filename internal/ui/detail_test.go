@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/dpiegdon/dop/internal/docker"
+	"github.com/dpiegdon/dop/internal/sample"
 	"github.com/dpiegdon/dop/internal/table"
 )
 
@@ -206,4 +207,88 @@ func TestRawJSONScrolls(t *testing.T) {
 	m = send(m, key("G"))
 	wantView(t, m, "last")
 	rejectView(t, m, "first")
+}
+
+func TestDetailMemoryAndPressure(t *testing.T) {
+	known := func(n uint64) sample.Value { return sample.Value{N: n, OK: true} }
+	metrics := sample.Metrics{
+		OK: true,
+		Memory: sample.Memory{
+			Current: known(1000 << 20), Peak: known(1 << 30), Anon: known(810 << 20), File: known(100 << 20),
+			ActiveFile: known(60 << 20), InactiveFile: known(40 << 20), Swap: known(12 << 20), SwapLimit: known(512 << 20),
+			Events: sample.MemoryEvents{Low: known(0), High: known(0), Max: known(41), OOM: known(2), OOMKill: known(1)},
+		},
+		PSI: sample.PSI{
+			CPU: sample.Pressure{Some: sample.Stall{OK: true, Avg10: 45.25, Avg60: 12.3, Avg300: 2}, Full: sample.Stall{OK: true}},
+			IO:  sample.Pressure{Some: sample.Stall{OK: true, Avg10: 100}},
+		},
+	}
+	// lines returns the details of the web container with metrics m.
+	lines := func(m sample.Metrics, state string) []detailLine {
+		snap := table.Snapshot(resourceSnapshot())
+		snap.Entries[0].M = m
+		snap.Entries[0].C.State = state
+		_, lines := detailLines(&snap, table.Totals{}, docker.KindContainer, webID, false)
+		return lines
+	}
+	text := func(lines []detailLine) string {
+		var b strings.Builder
+		for _, l := range lines {
+			for _, span := range l.cell {
+				b.WriteString(span.Text)
+			}
+			b.WriteByte('\n')
+		}
+		return b.String()
+	}
+
+	all := lines(metrics, "running")
+	want := `
+Memory
+  current      1000M
+  peak         1.0G
+  anon         810M  81%
+  file         100M  10%  active 60M, inactive 40M
+  swap         12M, limit 512M
+  events       low 0, high 0, max 41, oom 2, oom_kill 1
+Pressure
+  % of time some or all tasks were stalled, over 10 s, 60 s, 300 s
+  cpu          some  45.2%  12.3%   2.0%   full   0.0%   0.0%   0.0%
+  io           some 100.0%   0.0%   0.0%
+Mounts
+`
+	want = strings.Replace(want, "1000M", table.Bytes(1000<<20), 1)
+	if got := text(all); !strings.Contains(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	styles := map[string]table.Style{}
+	for _, l := range all {
+		for _, span := range l.cell {
+			styles[strings.TrimSpace(span.Text)] = span.Style
+		}
+	}
+	for s, want := range map[string]table.Style{
+		"high 0": table.Plain, "max 41": table.Warn, "oom 2": table.Bad, "oom_kill 1": table.Bad,
+		"45.2%": table.Bad, "12.3%": table.Warn, "2.0%": table.Plain,
+	} {
+		if got, ok := styles[s]; !ok || got != want {
+			t.Errorf("%q has style %d (found: %v), want %d", s, got, ok, want)
+		}
+	}
+
+	metrics.Memory.SwapLimit = known(sample.NoLimit)
+	if got := text(lines(metrics, "running")); !strings.Contains(got, "12M, no limit") {
+		t.Errorf("unlimited swap:\n%s", got)
+	}
+	failed := metrics
+	failed.OK = false
+	for name, got := range map[string]string{
+		"not running":    text(lines(metrics, "exited")),
+		"no metrics":     text(lines(failed, "running")),
+		"unknown values": text(lines(sample.Metrics{OK: true}, "running")),
+	} {
+		if strings.Contains(got, "Memory\n") || strings.Contains(got, "Pressure\n") {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/mattn/go-runewidth"
 
 	"github.com/dpiegdon/dop/internal/docker"
+	"github.com/dpiegdon/dop/internal/sample"
 	"github.com/dpiegdon/dop/internal/table"
 )
 
@@ -232,7 +233,7 @@ func detailLines(snap *table.Snapshot, tot table.Totals, kind docker.Kind, id st
 	case docker.KindContainer:
 		for _, e := range snap.Entries {
 			if e.C.ID == id {
-				b.container(e.C, showEnv)
+				b.container(&e, showEnv)
 				return e.C.Name, b.lines
 			}
 		}
@@ -329,7 +330,8 @@ var healthStyles = map[string]table.Style{
 	"unhealthy": table.Bad,
 }
 
-func (b *detailBuilder) container(c *docker.Container, showEnv bool) {
+func (b *detailBuilder) container(e *table.Entry, showEnv bool) {
+	c := e.C
 	b.row("name", plain(c.Name))
 	b.row("id", plain(table.ShortID(c.ID)))
 	var note []table.Span
@@ -355,6 +357,11 @@ func (b *detailBuilder) container(c *docker.Container, showEnv bool) {
 		b.row("service", plain(c.Service()))
 	}
 	b.row("limits", plain(limits(c)))
+
+	if c.Running() && e.M.OK {
+		b.memory(&e.M.Memory)
+		b.pressure(&e.M.PSI)
+	}
 
 	b.begin("Mounts")
 	for _, mount := range c.Mounts {
@@ -389,6 +396,106 @@ func (b *detailBuilder) container(c *docker.Container, showEnv bool) {
 		b.text(name, env)
 	}
 	b.end()
+}
+
+// memory adds the section on m, without the values that are unknown; none
+// if all are.
+func (b *detailBuilder) memory(m *sample.Memory) {
+	if *m == (sample.Memory{}) {
+		return
+	}
+	b.begin("Memory")
+	bytes := func(label string, v sample.Value, note string) {
+		if v.OK {
+			b.row(label, plain(table.Bytes(float64(v.N))+note))
+		}
+	}
+	share := func(label string, v sample.Value, note string) {
+		if !v.OK {
+			return
+		}
+		s := table.Bytes(float64(v.N))
+		if m.Current.N > 0 {
+			s = fmt.Sprintf("%-4s %3.0f%%", s, float64(v.N)/float64(m.Current.N)*100)
+		}
+		b.row(label, plain(s+note))
+	}
+	bytes("current", m.Current, "")
+	bytes("peak", m.Peak, "")
+	share("anon", m.Anon, "")
+	var split string
+	if m.ActiveFile.OK && m.InactiveFile.OK {
+		split = fmt.Sprintf("  active %s, inactive %s", table.Bytes(float64(m.ActiveFile.N)), table.Bytes(float64(m.InactiveFile.N)))
+	}
+	share("file", m.File, split)
+	share("shmem", m.Shmem, "")
+	share("kernel", m.Kernel, "")
+	share("sock", m.Sock, "")
+	var limit string
+	switch {
+	case !m.SwapLimit.OK:
+	case m.SwapLimit.N == sample.NoLimit:
+		limit = ", no limit"
+	default:
+		limit = ", limit " + table.Bytes(float64(m.SwapLimit.N))
+	}
+	bytes("swap", m.Swap, limit)
+
+	var events []table.Span
+	event := func(name string, v sample.Value, nonZero table.Style) {
+		if !v.OK {
+			return
+		}
+		if len(events) > 0 {
+			events = append(events, plain(", "))
+		}
+		span := plain(fmt.Sprintf("%s %d", name, v.N))
+		if v.N > 0 {
+			span.Style = nonZero
+		}
+		events = append(events, span)
+	}
+	event("low", m.Events.Low, table.Plain)
+	event("high", m.Events.High, table.Warn)
+	event("max", m.Events.Max, table.Warn)
+	event("oom", m.Events.OOM, table.Bad)
+	event("oom_kill", m.Events.OOMKill, table.Bad)
+	if len(events) > 0 {
+		b.row("events", events...)
+	}
+}
+
+// pressure adds the section on p, without the resources that are unknown;
+// none if all are.
+func (b *detailBuilder) pressure(p *sample.PSI) {
+	if *p == (sample.PSI{}) {
+		return
+	}
+	b.begin("Pressure")
+	b.add("legend", detailLine{cell: table.Styled("  % of time some or all tasks were stalled, over 10 s, 60 s, 300 s", table.Dim)})
+	for _, r := range []struct {
+		label string
+		p     *sample.Pressure
+	}{{"cpu", &p.CPU}, {"memory", &p.Memory}, {"io", &p.IO}} {
+		var spans []table.Span
+		stall := func(name string, st sample.Stall) {
+			if !st.OK {
+				return
+			}
+			if len(spans) > 0 {
+				spans = append(spans, plain("   "))
+			}
+			spans = append(spans, plain(name))
+			for _, v := range []float64{st.Avg10, st.Avg60, st.Avg300} {
+				spans = append(spans, table.Span{Text: fmt.Sprintf(" %5.1f%%", v), Style: table.PressureStyle(v)})
+			}
+		}
+		stall("some", r.p.Some)
+		stall("full", r.p.Full)
+		if len(spans) > 0 {
+			b.row(r.label, spans...)
+		}
+	}
 }
 
 func (b *detailBuilder) network(n *docker.Network) {

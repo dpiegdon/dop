@@ -5,6 +5,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/dpiegdon/dop/internal/sample"
 	"github.com/dpiegdon/dop/internal/table"
 )
 
@@ -65,6 +66,100 @@ type jsonContainer struct {
 	NetTxBytes     *uint64  `json:"net_tx_bytes,omitempty"`
 	DiskReadBytes  *uint64  `json:"disk_read_bytes,omitempty"`
 	DiskWriteBytes *uint64  `json:"disk_write_bytes,omitempty"`
+
+	Memory *jsonMemory `json:"memory,omitempty"`
+	PSI    *jsonPSI    `json:"psi,omitempty"`
+}
+
+// jsonMemory is the memory breakdown; SwapLimit is also absent when unset.
+type jsonMemory struct {
+	Current      *uint64           `json:"current_bytes,omitempty"`
+	Peak         *uint64           `json:"peak_bytes,omitempty"`
+	Anon         *uint64           `json:"anon_bytes,omitempty"`
+	File         *uint64           `json:"file_bytes,omitempty"`
+	ActiveFile   *uint64           `json:"active_file_bytes,omitempty"`
+	InactiveFile *uint64           `json:"inactive_file_bytes,omitempty"`
+	Shmem        *uint64           `json:"shmem_bytes,omitempty"`
+	Kernel       *uint64           `json:"kernel_bytes,omitempty"`
+	Sock         *uint64           `json:"sock_bytes,omitempty"`
+	Swap         *uint64           `json:"swap_bytes,omitempty"`
+	SwapLimit    *uint64           `json:"swap_limit_bytes,omitempty"`
+	Events       *jsonMemoryEvents `json:"events,omitempty"`
+}
+
+type jsonMemoryEvents struct {
+	Low     *uint64 `json:"low,omitempty"`
+	High    *uint64 `json:"high,omitempty"`
+	Max     *uint64 `json:"max,omitempty"`
+	OOM     *uint64 `json:"oom,omitempty"`
+	OOMKill *uint64 `json:"oom_kill,omitempty"`
+}
+
+type jsonPSI struct {
+	CPU    *jsonPressure `json:"cpu,omitempty"`
+	Memory *jsonPressure `json:"memory,omitempty"`
+	IO     *jsonPressure `json:"io,omitempty"`
+}
+
+type jsonPressure struct {
+	Some *jsonStall `json:"some,omitempty"`
+	Full *jsonStall `json:"full,omitempty"`
+}
+
+// jsonStall holds percentages of time.
+type jsonStall struct {
+	Avg10  float64 `json:"avg10"`
+	Avg60  float64 `json:"avg60"`
+	Avg300 float64 `json:"avg300"`
+}
+
+// known returns nil for an unknown value.
+func known(v sample.Value) *uint64 {
+	if !v.OK {
+		return nil
+	}
+	return &v.N
+}
+
+func memoryJSON(m *sample.Memory) *jsonMemory {
+	if *m == (sample.Memory{}) {
+		return nil
+	}
+	out := &jsonMemory{
+		Current: known(m.Current), Peak: known(m.Peak), Anon: known(m.Anon), File: known(m.File),
+		ActiveFile: known(m.ActiveFile), InactiveFile: known(m.InactiveFile), Shmem: known(m.Shmem),
+		Kernel: known(m.Kernel), Sock: known(m.Sock), Swap: known(m.Swap),
+	}
+	if m.SwapLimit.N != sample.NoLimit {
+		out.SwapLimit = known(m.SwapLimit)
+	}
+	if ev := &m.Events; *ev != (sample.MemoryEvents{}) {
+		out.Events = &jsonMemoryEvents{
+			Low: known(ev.Low), High: known(ev.High), Max: known(ev.Max), OOM: known(ev.OOM), OOMKill: known(ev.OOMKill),
+		}
+	}
+	return out
+}
+
+func psiJSON(p *sample.PSI) *jsonPSI {
+	if *p == (sample.PSI{}) {
+		return nil
+	}
+	return &jsonPSI{CPU: pressureJSON(p.CPU), Memory: pressureJSON(p.Memory), IO: pressureJSON(p.IO)}
+}
+
+func pressureJSON(p sample.Pressure) *jsonPressure {
+	if p == (sample.Pressure{}) {
+		return nil
+	}
+	return &jsonPressure{Some: stallJSON(p.Some), Full: stallJSON(p.Full)}
+}
+
+func stallJSON(st sample.Stall) *jsonStall {
+	if !st.OK {
+		return nil
+	}
+	return &jsonStall{Avg10: st.Avg10, Avg60: st.Avg60, Avg300: st.Avg300}
 }
 
 // WriteJSON prints one snapshot as a single line of JSON. opts selects and
@@ -103,6 +198,7 @@ func WriteJSON(w io.Writer, snap table.Snapshot, opts table.Options) error {
 			jc.CPULimit, jc.MemLimit, jc.PidsLimit = m.CPULimit, m.MemLimit, m.PidsLimit
 			cpu := m.CPUTime.Seconds()
 			jc.CPUSeconds, jc.DiskReadBytes, jc.DiskWriteBytes = &cpu, &m.DiskReadBytes, &m.DiskWriteBytes
+			jc.Memory, jc.PSI = memoryJSON(&m.Memory), psiJSON(&m.PSI)
 			if m.NetOK {
 				jc.NetRxBytes, jc.NetTxBytes = &m.NetRxBytes, &m.NetTxBytes
 			}

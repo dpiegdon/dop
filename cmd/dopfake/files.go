@@ -90,6 +90,13 @@ func (t tree) writeContainer(c *container, boot time.Time) error {
 	cur, stat := memory(c)
 	files[filepath.Join(cgDir, "memory.current")] = cur
 	files[filepath.Join(cgDir, "memory.stat")] = stat
+	files[filepath.Join(cgDir, "memory.peak")] = fmt.Appendf(nil, "%d\n", c.memPeak())
+	swap, swapMax := c.swap()
+	files[filepath.Join(cgDir, "memory.swap.current")] = fmt.Appendf(nil, "%d\n", swap)
+	files[filepath.Join(cgDir, "memory.swap.max")] = []byte(limit(swapMax) + "\n")
+	for i, name := range pressureFiles {
+		files[filepath.Join(cgDir, name)] = c.psi[i].file()
+	}
 	pids := c.pids()
 	if c.NestProcs {
 		nested := filepath.Join(cgDir, "workers")
@@ -155,18 +162,44 @@ func cpuStat(c *container) []byte {
 // memUsage holds the memory values of a container's cgroup, in bytes.
 type memUsage struct {
 	Current, Anon, File, ActiveFile, InactiveFile uint64
+	Shmem, Kernel, Sock                           uint64
 }
 
 // memUsage splits the container's memory. MemNow is the working set, which
 // dop computes as memory.current minus inactive_file; 40% of the page cache
-// is inactive.
+// is inactive, 10% is shmem. Current is the sum of Anon, File, Kernel and
+// Sock.
 func (c *container) memUsage() memUsage {
 	m := memUsage{File: uint64(c.MemFile)}
 	m.InactiveFile = m.File * 4 / 10
-	m.ActiveFile = m.File - m.InactiveFile
-	m.Anon = uint64(c.MemNow) - m.ActiveFile
-	m.Current = m.Anon + m.File
+	m.Shmem = m.File / 10
+	m.ActiveFile = m.File - m.InactiveFile - m.Shmem
+	now := uint64(c.MemNow)
+	m.Kernel = now / 25
+	m.Sock = now / 500
+	m.Current = now + m.InactiveFile
+	m.Anon = m.Current - m.File - m.Kernel - m.Sock
 	return m
+}
+
+// memPeak returns memory.peak: the most the simulation lets memory.current
+// reach.
+func (c *container) memPeak() uint64 {
+	peak := c.Mem + c.MemSwing + c.MemFile*0.4
+	if c.MemLimit > 0 {
+		peak = min(peak, c.MemLimit)
+	}
+	return max(uint64(peak), c.memUsage().Current)
+}
+
+// swap returns the swap usage and limit, 0 for no limit. Only containers
+// near their memory limit swap; the limit is Docker's default, as much as
+// the memory limit.
+func (c *container) swap() (current uint64, limit float64) {
+	if c.MemLimit > 0 && c.Mem > 0.8*c.MemLimit {
+		current = 48 * mib
+	}
+	return current, c.MemLimit
 }
 
 // memory returns memory.current and memory.stat.
@@ -174,8 +207,11 @@ func memory(c *container) (current, stat []byte) {
 	m := c.memUsage()
 	current = fmt.Appendf(nil, "%d\n", m.Current)
 	stat = fmt.Appendf(nil,
-		"anon %d\nfile %d\nshmem 0\nactive_anon %d\ninactive_anon %d\nactive_file %d\ninactive_file %d\n",
-		m.Anon, m.File, m.Anon/2, m.Anon-m.Anon/2, m.ActiveFile, m.InactiveFile)
+		"anon %d\nfile %d\nkernel %d\nkernel_stack %d\npagetables %d\nsock %d\nshmem %d\n"+
+			"inactive_anon %d\nactive_anon %d\ninactive_file %d\nactive_file %d\nslab %d\n",
+		m.Anon, m.File, m.Kernel, m.Kernel/8, m.Kernel/4, m.Sock, m.Shmem,
+		// Shmem is on the anonymous LRU lists.
+		m.Anon-m.Anon/2+m.Shmem, m.Anon/2, m.InactiveFile, m.ActiveFile, m.Kernel/2)
 	return current, stat
 }
 
