@@ -1,0 +1,13 @@
+{
+  "body": "User picked 2026-12-22: cgroup v2 cpu/memory/io pressure per container: a slim column and a details section.",
+  "created_at": "2026-12-22T14:47:15+00:00",
+  "id": "T-34",
+  "labels": [
+    "feature",
+    "agent",
+    "ready"
+  ],
+  "priority": 3,
+  "title": "Pressure (PSI) per container",
+  "updated_at": "2026-12-22T14:47:15+00:00"
+}
