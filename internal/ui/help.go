@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-runewidth"
 
 	"github.com/dpiegdon/dop/internal/table"
 )
@@ -88,11 +89,16 @@ func (s *help) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 }
 
 func (s *help) capturing() bool { return false }
+
+// title has the version at the right edge.
 func (s *help) title(m *Model) string {
-	if m.deps.Version == "" {
-		return "dop  keys"
+	const left = "dop  keys"
+	version := m.deps.Version
+	gap := m.width - runewidth.StringWidth(left) - runewidth.StringWidth(version)
+	if version == "" || gap < 2 {
+		return left
 	}
-	return "dop " + m.deps.Version + "  keys"
+	return left + strings.Repeat(" ", gap) + version
 }
 func (s *help) header(*Model) string { return "" }
 func (s *help) help(*Model) string   { return "↑↓ scroll  q back" }
