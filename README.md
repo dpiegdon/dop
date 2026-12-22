@@ -133,6 +133,26 @@ least important first.
 Limit bars are green, yellow from 70 % and red from 90 %. Limit columns are
 empty when no limit is set.
 
+## Markers
+
+| Marker | Where | Meaning |
+|---|---|---|
+| `▼` `▶` | group rows | unfolded, folded |
+| `×N` | service rows | N containers of the service |
+| `↻N` | STATE | restarted N times |
+| `●` | STATE | an event in the last 5 s |
+| `T` | CPU/LIMIT | throttled at the CPU limit in the last 10 s |
+| `!` | MEM/LIMIT | OOM kills since the container started, or since `c` |
+| `host` | NET rx/tx | host network mode: no counters of its own |
+| `?` | any value | not readable for lack of permission |
+| `≥` | group sums | some containers' values were not readable |
+| `…` | volume SIZE | not computed yet |
+| `→` | details | a link to follow with `enter` |
+| `(stats API)` | title | metrics come from the `api` source |
+| `limited (not root)` | title | some values were not readable |
+
+Group rows show `T` and `!` when any of their containers does.
+
 ## Processes
 
 Processes in the container's cgroup, including nested cgroups.
