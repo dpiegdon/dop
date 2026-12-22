@@ -23,6 +23,7 @@ type procs struct {
 	rows   []table.ProcRow
 	cols   []table.Col
 	list   list
+	scroll hscroll
 	filter filter
 }
 
@@ -51,7 +52,7 @@ func (s *procs) refresh(m *Model) {
 	s.opts.Filter = s.filter.text
 	s.opts.Totals = m.totals
 	s.rows = table.BuildProcs(m.snap.Procs, s.opts)
-	s.cols = table.Fit(table.ProcColsFor(m.totals.Mode), m.width)
+	s.cols = s.scroll.fit(table.ProcColsFor(m.totals.Mode), m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
 		keys[i] = s.rows[i].Key
@@ -88,6 +89,7 @@ func (s *procs) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 	switch {
 	case s.filter.key(msg):
 	case s.list.navigate(msg, m.bodyHeight()):
+	case s.scroll.key(msg):
 	default:
 		switch msg.String() {
 		case "i":

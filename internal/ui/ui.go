@@ -361,7 +361,12 @@ func (m Model) View() string {
 	}
 	if h := top.header(&m); h != "" {
 		if s, ok := top.(sorted); ok {
-			b.WriteString(m.sortedHeader(s.sortColumn()))
+			left, right := 0, 0
+			if sc, ok := top.(scroller); ok {
+				left, right = sc.hidden()
+			}
+			cols, title, arrow := s.sortColumn()
+			b.WriteString(m.sortedHeader(cols, title, arrow, left > 0, right > 0))
 		} else {
 			b.WriteString(styleHeader.Render(m.fit(h)))
 		}
@@ -438,10 +443,13 @@ func (m *Model) withTabs(title func(tabs string) string) string {
 
 // sortedHeader renders column titles with the sort column set apart by
 // colour and an arrow for the direction.
-func (m *Model) sortedHeader(cols []table.Col, title, arrow string) string {
+//
+// left and right say that columns are hidden on that side: the first column
+// then ends in ‹ and ›.
+func (m *Model) sortedHeader(cols []table.Col, title, arrow string, left, right bool) string {
 	var b strings.Builder
 	used := 0
-	for _, c := range cols {
+	for i, c := range cols {
 		if c.Width == 0 {
 			continue
 		}
@@ -449,9 +457,23 @@ func (m *Model) sortedHeader(cols []table.Col, title, arrow string) string {
 			b.WriteString(styleHeader.Render(" "))
 			used++
 		}
-		if c.Title == title {
+		switch {
+		case i == 0 && (left || right) && c.Width >= 4:
+			name, style := c.Title, styleHeader
+			if c.Title == title {
+				name, style = c.Title+arrow, styleActive
+			}
+			marks := []rune("  ")
+			if left {
+				marks[0] = '‹'
+			}
+			if right {
+				marks[1] = '›'
+			}
+			b.WriteString(style.Render(table.Pad(name, c.Width-2, false)) + styleHeader.Render(string(marks)))
+		case c.Title == title:
 			b.WriteString(styleActive.Render(table.Pad(c.Title+arrow, c.Width, c.Right)))
-		} else {
+		default:
 			b.WriteString(styleHeader.Render(table.Pad(c.Title, c.Width, c.Right)))
 		}
 		used += c.Width

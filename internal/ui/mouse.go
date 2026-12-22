@@ -64,8 +64,19 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	press := func(t tea.KeyType) tea.Cmd { return m.key(tea.KeyMsg{Type: t}) }
 	switch msg.Button {
+	case tea.MouseButtonWheelLeft:
+		return press(tea.KeyLeft)
+	case tea.MouseButtonWheelRight:
+		return press(tea.KeyRight)
 	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
 		down := msg.Button == tea.MouseButtonWheelDown
+		if msg.Shift || msg.Alt {
+			// Sideways, for mice without a horizontal wheel.
+			if down {
+				return press(tea.KeyRight)
+			}
+			return press(tea.KeyLeft)
+		}
 		if msg.Y == 0 && len(m.stack) == 0 {
 			step := view(1)
 			if !down {

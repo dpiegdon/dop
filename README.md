@@ -87,7 +87,8 @@ Everywhere:
 | `e` | event pane on or off |
 | `a` | rates, totals since the switch, totals since start; see [Totals](#totals) |
 | `q` | back; quit from a top-level view |
-| `esc`, `backspace`, `←`, `h` | back |
+| `esc`, `backspace`, `h` | back |
+| `←` `→` | in tables: scroll the columns after the first; elsewhere back and `enter` |
 | `?` | all keys |
 | `ctrl+c` | quit |
 
@@ -104,21 +105,22 @@ Mouse:
 | right button | back, as `esc` |
 | click on a column title | sort by that column; on the sort column: reverse the order |
 | wheel | move the cursor by one row, text screens (logs, JSON, help) by 3 lines; on the title: next, previous view |
+| `shift`+wheel, `alt`+wheel, sideways wheel | scroll the columns, as `←` `→` |
 
 With mouse support on, most terminals select text only with `shift` held.
 
 | View | Key | Action |
 |---|---|---|
-| containers | `enter`, `→` | processes of the container; on a group row: fold |
+| containers | `enter` | processes of the container; on a group row: fold |
 | containers, processes | `l` | follow the container's log; on a project or service row: the logs of all its containers |
 | containers, networks, volumes | `space` | fold the project or service at the cursor |
 | all lists | `<` `>` or `,` `.` | previous, next sort column |
 | all lists | `r` | reverse the sort order |
-| containers | `t` | project tree or flat list |
+| containers | `t`, `f` | project tree or flat list |
 | containers | `o` | running containers only |
 | containers | `c` | clear the `!` marker of the row at the cursor; of all rows when the cursor is hidden |
 | processes | `t` | process tree or flat list |
-| networks, volumes, images | `enter`, `→` | details of the row |
+| networks, volumes, images | `enter` | details of the row |
 | volumes, images | `u` | unused only: those no container uses |
 | details | `enter`, `→` | follow the link at the cursor (lines marked `→`) |
 | details | `I` | raw inspect JSON |
@@ -141,7 +143,9 @@ Rows are compose projects, their services with more than one container
 (`web ×2`), and containers. Containers without a project are under
 `(standalone)`, last. Group rows sum their visible containers and carry
 their `T` and `!` markers. Columns that do not fit the terminal are dropped,
-least important first.
+least important first. `→` then scrolls: NAME stays, followed by the columns
+after the scrolled ones in order; `←` scrolls back. `‹` and `›` after NAME
+mark hidden columns on that side. The process and resource tables scroll the same way.
 
 | Column | Content |
 |---|---|

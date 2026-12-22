@@ -20,6 +20,7 @@ type containers struct {
 	rows   []table.Row
 	cols   []table.Col
 	list   list
+	scroll hscroll
 	filter filter
 	// history is the recent CPU usage of each container, oldest first.
 	history map[string][]float64
@@ -48,7 +49,7 @@ func (s *containers) refresh(m *Model) {
 	s.opts.Filter = s.filter.text
 	s.opts.Totals = m.totals
 	s.rows = table.Build(s.marked(m.snap), s.opts)
-	s.cols = table.Fit(table.ContainerColsFor(m.totals.Mode), m.width)
+	s.cols = s.scroll.fit(table.ContainerColsFor(m.totals.Mode), m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
 		keys[i] = s.rows[i].Key
@@ -141,11 +142,12 @@ func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 	switch {
 	case s.filter.key(msg):
 	case s.list.navigate(msg, m.bodyHeight()):
+	case s.scroll.key(msg):
 	default:
 		switch msg.String() {
 		case " ":
 			s.fold()
-		case "enter", "right":
+		case "enter":
 			if r := s.current(); r != nil && r.Kind == table.RowContainer {
 				m.push(newProcs(r.Container.ID))
 				return true, nil
@@ -171,7 +173,7 @@ func (s *containers) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 			s.opts.Sort = s.opts.Sort.Prev()
 		case "r":
 			s.opts.Reverse = !s.opts.Reverse
-		case "t":
+		case "t", "f":
 			s.opts.Flat = !s.opts.Flat
 		case "o":
 			s.opts.RunningOnly = !s.opts.RunningOnly

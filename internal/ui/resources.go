@@ -23,6 +23,7 @@ type resources struct {
 	rows   []table.ResourceRow
 	cols   []table.Col
 	list   list
+	scroll hscroll
 	filter filter
 }
 
@@ -65,7 +66,7 @@ func (s *resources) refresh(m *Model) {
 	s.opts.Filter = s.filter.text
 	s.opts.Totals = m.totals
 	s.rows = s.build(m.snap, s.opts)
-	s.cols = table.Fit(s.allCols, m.width)
+	s.cols = s.scroll.fit(s.allCols, m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
 		keys[i] = s.rows[i].Key
@@ -79,6 +80,7 @@ func (s *resources) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 	switch {
 	case s.filter.key(msg):
 	case s.list.navigate(msg, m.bodyHeight()):
+	case s.scroll.key(msg):
 	default:
 		r := s.current()
 		switch msg.String() {
@@ -87,7 +89,7 @@ func (s *resources) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 				return false, nil
 			}
 			s.fold(r)
-		case "enter", "right":
+		case "enter":
 			if s.inspect(m, r) {
 				return true, nil
 			}
