@@ -1,0 +1,127 @@
+package ui
+
+import (
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dpiegdon/dop/internal/table"
+)
+
+func mouseAt(x, y int, b tea.MouseButton) tea.MouseMsg {
+	return tea.MouseMsg{X: x, Y: y, Button: b, Action: tea.MouseActionPress}
+}
+
+func leftClick(x, y int) tea.MouseMsg { return mouseAt(x, y, tea.MouseButtonLeft) }
+
+func mouseModel(width int) Model {
+	return send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: width, Height: 14}, snapshot(60, 30))
+}
+
+func TestMouseSelectsAndOpens(t *testing.T) {
+	m := mouseModel(140)
+	c := cs(m)
+	if c.list.shown {
+		t.Fatal("the cursor starts hidden")
+	}
+	// Body rows start below title and header.
+	row := 1
+	for row < len(c.rows) && c.rows[row].Kind != table.RowContainer {
+		row++
+	}
+	m = send(m, leftClick(30, 2+row))
+	if c = cs(m); c.list.index() != row || len(m.stack) != 0 {
+		t.Fatalf("click: cursor %d, stack %d; want row %d", c.list.index(), len(m.stack), row)
+	}
+	m = send(m, leftClick(30, 2+row))
+	if _, ok := m.top().(*procs); !ok {
+		t.Fatalf("a double click should open the processes, got %T", m.top())
+	}
+	m = send(m, mouseAt(5, 5, tea.MouseButtonRight))
+	if len(m.stack) != 0 {
+		t.Error("the right button should go back")
+	}
+	// Releases, clicks below the rows and on the footer do nothing.
+	before := cs(m).list.index()
+	m = send(m, tea.MouseMsg{X: 3, Y: 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease}, leftClick(3, 13))
+	if cs(m).list.index() != before || len(m.stack) != 0 {
+		t.Error("a release or a click outside the rows must not act")
+	}
+}
+
+func TestMouseFolds(t *testing.T) {
+	m := mouseModel(140)
+	rows := len(cs(m).rows)
+	if cs(m).rows[0].Kind != table.RowGroup {
+		t.Fatal("the first row should be a group")
+	}
+	m = send(m, leftClick(20, 2)) // on the name: select only
+	if c := cs(m); len(c.rows) != rows || c.list.index() != 0 {
+		t.Fatalf("a click on a group's name selects it: %d rows, cursor %d", len(c.rows), c.list.index())
+	}
+	m.lastClick = click{}
+	m = send(m, leftClick(0, 2)) // on the marker
+	if len(cs(m).rows) >= rows {
+		t.Error("a click on the marker should fold the group")
+	}
+	m.lastClick = click{}
+	m = send(m, leftClick(1, 2))
+	if len(cs(m).rows) != rows {
+		t.Error("a second click on the marker should unfold it")
+	}
+	m.lastClick = click{}
+	m = send(m, leftClick(20, 2), leftClick(20, 2)) // double click: enter folds
+	if len(cs(m).rows) >= rows {
+		t.Error("a double click on a group should fold it")
+	}
+}
+
+func TestMouseWheel(t *testing.T) {
+	m := mouseModel(140)
+	m = send(m, mouseAt(10, 5, tea.MouseButtonWheelDown))
+	if i := cs(m).list.index(); i != wheelStep-1 {
+		t.Errorf("wheel down from hidden: cursor %d, want %d", i, wheelStep-1)
+	}
+	m = send(m, mouseAt(10, 5, tea.MouseButtonWheelUp))
+	if cs(m).list.shown {
+		t.Error("wheel up past the first row hides the cursor")
+	}
+	m = send(m, mouseAt(10, 0, tea.MouseButtonWheelDown))
+	if m.current != viewNetworks {
+		t.Errorf("wheel down on the title: view %d", m.current)
+	}
+	m = send(m, mouseAt(10, 0, tea.MouseButtonWheelUp), mouseAt(10, 0, tea.MouseButtonWheelUp))
+	if m.current != viewImages {
+		t.Errorf("wheel up on the title wraps: view %d", m.current)
+	}
+}
+
+func TestMouseTabs(t *testing.T) {
+	for _, width := range []int{140, 60} { // long and short tabs
+		m := mouseModel(width)
+		for _, v := range []view{viewImages, viewNetworks, viewVolumes, viewContainers} {
+			title := stripANSI(m.View())
+			want := tabName(v, false)
+			if width == 60 {
+				want = want[:1]
+			}
+			x := -1
+			for i := 5; i+len(want) <= len(title); i++ {
+				if title[i:i+len(want)] == want && title[i-1] == ' ' {
+					x = i
+					break
+				}
+			}
+			if x < 0 {
+				t.Fatalf("width %d: no tab %q in %q", width, want, title[:60])
+			}
+			if m = send(m, leftClick(x, 0)); m.current != v {
+				t.Errorf("width %d: click on %q at %d gave view %d", width, want, x, m.current)
+			}
+		}
+		m = send(m, leftClick(1, 0), leftClick(width-1, 0))
+		if m.current != viewContainers {
+			t.Errorf("width %d: a click beside the tabs changed the view", width)
+		}
+	}
+}

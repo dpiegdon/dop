@@ -63,6 +63,7 @@ traffic of containers on several networks.
 | `-n N` | batch: stop after N updates (default: run until interrupted) |
 | `-json` | batch: one JSON document per line; containers as a flat list with their published ports and [totals](#totals), unknown values omitted |
 | `-c NAME` | batch: processes of one container, by name or ID prefix |
+| `-mouse=false` | no mouse support; also with `DOP_MOUSE` set to `off`, `0`, `false` or `no` |
 | `-version` | print the version |
 | `-cgroup-root DIR`, `-proc-root DIR` | where cgroup v2 and proc are mounted (default `/sys/fs/cgroup`, `/proc`) |
 
@@ -86,6 +87,18 @@ Everywhere:
 
 The cursor starts hidden. `↓` shows it; `↑` on the first row hides it, as
 does `esc` in a top-level view.
+
+Mouse:
+
+| Action | Effect |
+|---|---|
+| click | put the cursor on the row; on a view's name in the title: switch to it |
+| click on `▼` `▶` | fold or unfold the group |
+| double click | as `enter` |
+| right button | back, as `esc` |
+| wheel | move the cursor by 3 rows; on the title: next, previous view |
+
+With mouse support on, most terminals select text only with `shift` held.
 
 | View | Key | Action |
 |---|---|---|

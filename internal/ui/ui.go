@@ -137,6 +137,7 @@ type Model struct {
 	bases   [numViews]screen
 	stack   []screen
 
+	lastClick    click
 	networkFocus string // last passed to deps.SetNetworkFocus
 
 	showEvents bool
@@ -223,6 +224,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.top().refresh(m)
+	case tea.MouseMsg:
+		return m.mouse(msg)
 	case SnapshotMsg:
 		m.snap = table.Snapshot(msg)
 		m.observe()

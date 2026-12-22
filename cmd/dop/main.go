@@ -52,6 +52,7 @@ func run() error {
 		cgroupRoot = flag.String("cgroup-root", "", "cgroup v2 mount point (default /sys/fs/cgroup)")
 		procRoot   = flag.String("proc-root", "", "proc mount point (default /proc)")
 	)
+	mouse := flag.Bool("mouse", mouseDefault(os.Getenv("DOP_MOUSE")), "mouse support; default off if $DOP_MOUSE is off, 0, false or no")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -119,13 +120,26 @@ func run() error {
 			}
 		},
 	}
-	program := tea.NewProgram(ui.New(opts, deps), tea.WithAltScreen(), tea.WithContext(ctx))
+	options := []tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}
+	if *mouse {
+		options = append(options, tea.WithMouseCellMotion())
+	}
+	program := tea.NewProgram(ui.New(opts, deps), options...)
 	go collector.Run(ctx, *interval, func(s table.Snapshot) { program.Send(ui.SnapshotMsg(s)) })
 	_, err = program.Run()
 	if ctx.Err() != nil {
 		return nil // interrupted by a signal
 	}
 	return err
+}
+
+// mouseDefault is whether the mouse is on given the value of $DOP_MOUSE.
+func mouseDefault(env string) bool {
+	switch strings.ToLower(strings.TrimSpace(env)) {
+	case "off", "0", "false", "no":
+		return false
+	}
+	return true
 }
 
 // newSource returns the metrics source called name. The cgroup tree only

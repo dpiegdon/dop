@@ -99,3 +99,13 @@ func TestNewSource(t *testing.T) {
 		t.Error("an unknown source must be an error")
 	}
 }
+
+func TestMouseDefault(t *testing.T) {
+	for env, want := range map[string]bool{
+		"": true, "on": true, "1": true, "off": false, "OFF": false, "0": false, "false": false, " no ": false,
+	} {
+		if mouseDefault(env) != want {
+			t.Errorf("DOP_MOUSE=%q: %v, want %v", env, !want, want)
+		}
+	}
+}
