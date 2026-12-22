@@ -1,0 +1,12 @@
+{
+  "body": "Review 2026-12-22. internal/sample/endpoints.go reads PID/root/sys/class/net/IF/address with plain os.Open: a container that controls its root (chroot, mount over /sys) can make it a FIFO (sampler blocks forever) or a symlink to a host path. Seen on a fake proc tree; chroot step not tested. readPasswd (passwd.go) checks IsRegular only after the open, so a device node is opened (suspected, not tested). Fix: one safe opener (os.Root, O_NONBLOCK, type check before a real open) for both.",
+  "created_at": "2026-12-22T20:32:31+00:00",
+  "id": "T-40",
+  "labels": [
+    "security",
+    "agent"
+  ],
+  "priority": 2,
+  "title": "Harden reads below a container's root (sysfs MAC lookup, passwd)",
+  "updated_at": "2026-12-22T20:32:31+00:00"
+}
