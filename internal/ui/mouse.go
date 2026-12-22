@@ -13,8 +13,9 @@ import (
 const (
 	// doubleClick is the longest gap between the clicks of a double click.
 	doubleClick = 400 * time.Millisecond
-	// wheelStep is how many rows one wheel notch moves the cursor.
-	wheelStep = 3
+	// textWheelStep is how many lines one wheel notch scrolls a screen of
+	// text; in lists a notch moves the cursor by one row.
+	textWheelStep = 3
 )
 
 // pointable is implemented by screens whose rows can be clicked.
@@ -73,7 +74,12 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			m.show((m.current + step) % numViews)
 			return nil
 		}
-		for range wheelStep {
+		step := 1
+		switch m.top().(type) {
+		case *logs, *raw, *help:
+			step = textWheelStep
+		}
+		for range step {
 			if down {
 				m.issue(press(tea.KeyDown))
 			} else {
@@ -87,6 +93,10 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			if v, ok := m.tabAt(msg.X); ok {
 				m.show(v)
 			}
+			return nil
+		}
+		if msg.Y == m.firstRow()-1 {
+			m.clickHeader(msg.X)
 			return nil
 		}
 		return m.clickRow(msg.X, msg.Y)
@@ -103,13 +113,7 @@ func (m *Model) clickRow(x, y int) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	first := 1 // below the title
-	if m.snap.Err != nil {
-		first++
-	}
-	if top.header(m) != "" {
-		first++
-	}
+	first := m.firstRow()
 	l := p.rowList()
 	i := l.offset + y - first
 	if y < first || y >= first+m.bodyHeight() || i >= len(l.keys) {
@@ -130,6 +134,42 @@ func (m *Model) clickRow(x, y int) tea.Cmd {
 		return m.key(tea.KeyMsg{Type: tea.KeyEnter})
 	}
 	return nil
+}
+
+// firstRow returns the screen line of the first body row.
+func (m *Model) firstRow() int {
+	first := 1 // below the title
+	if m.snap.Err != nil {
+		first++
+	}
+	if m.top().header(m) != "" {
+		first++
+	}
+	return first
+}
+
+// clickHeader sorts by the column whose title is at column x, or reverses
+// the order if it is the sort column already.
+func (m *Model) clickHeader(x int) {
+	top := m.top()
+	s, ok := top.(sorted)
+	if !ok || top.header(m) == "" {
+		return
+	}
+	cols, _, _ := s.sortColumn()
+	at := 0
+	for _, c := range cols {
+		if c.Width == 0 {
+			continue
+		}
+		if x >= at && x < at+c.Width {
+			if s.sortBy(c.Title) {
+				top.refresh(m)
+			}
+			return
+		}
+		at += c.Width + 1
+	}
 }
 
 // tabAt returns the top-level list whose tab in the title is at column x.

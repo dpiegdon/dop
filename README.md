@@ -96,7 +96,8 @@ Mouse:
 | click on `▼` `▶` | fold or unfold the group |
 | double click | as `enter` |
 | right button | back, as `esc` |
-| wheel | move the cursor by 3 rows; on the title: next, previous view |
+| click on a column title | sort by that column; on the sort column: reverse the order |
+| wheel | move the cursor by one row, text screens (logs, JSON, help) by 3 lines; on the title: next, previous view |
 
 With mouse support on, most terminals select text only with `shift` held.
 

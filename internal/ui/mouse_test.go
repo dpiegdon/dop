@@ -79,9 +79,14 @@ func TestMouseFolds(t *testing.T) {
 func TestMouseWheel(t *testing.T) {
 	m := mouseModel(140)
 	m = send(m, mouseAt(10, 5, tea.MouseButtonWheelDown))
-	if i := cs(m).list.index(); i != wheelStep-1 {
-		t.Errorf("wheel down from hidden: cursor %d, want %d", i, wheelStep-1)
+	if i := cs(m).list.index(); i != 0 {
+		t.Errorf("wheel down from hidden: cursor %d, want 0", i)
 	}
+	m = send(m, mouseAt(10, 5, tea.MouseButtonWheelDown))
+	if i := cs(m).list.index(); i != 1 {
+		t.Errorf("a second notch: cursor %d, want 1", i)
+	}
+	m = send(m, mouseAt(10, 5, tea.MouseButtonWheelUp))
 	m = send(m, mouseAt(10, 5, tea.MouseButtonWheelUp))
 	if cs(m).list.shown {
 		t.Error("wheel up past the first row hides the cursor")
@@ -123,5 +128,46 @@ func TestMouseTabs(t *testing.T) {
 		if m.current != viewContainers {
 			t.Errorf("width %d: a click beside the tabs changed the view", width)
 		}
+	}
+}
+
+func TestMouseSortsByColumn(t *testing.T) {
+	m := mouseModel(140)
+	column := func(title string) int {
+		t.Helper()
+		at := 0
+		for _, c := range cs(m).cols {
+			if c.Width == 0 {
+				continue
+			}
+			if c.Title == title {
+				return at + c.Width - 1
+			}
+			at += c.Width + 1
+		}
+		t.Fatalf("no column %q", title)
+		return 0
+	}
+	m = send(m, leftClick(column("MEM"), 1))
+	if c := cs(m); c.opts.Sort != table.SortMem || c.opts.Reverse {
+		t.Fatalf("click on MEM: sort %v, reverse %v", c.opts.Sort, c.opts.Reverse)
+	}
+	m = send(m, leftClick(column("MEM"), 1))
+	if c := cs(m); c.opts.Sort != table.SortMem || !c.opts.Reverse {
+		t.Errorf("second click on MEM: sort %v, reverse %v", c.opts.Sort, c.opts.Reverse)
+	}
+	m = send(m, leftClick(column("NAME"), 1))
+	if c := cs(m); c.opts.Sort != table.SortName || c.opts.Reverse {
+		t.Errorf("click on NAME: sort %v, reverse %v", c.opts.Sort, c.opts.Reverse)
+	}
+	m = send(m, leftClick(column("STATE"), 1)) // does not sort
+	if c := cs(m); c.opts.Sort != table.SortName || c.opts.Reverse || len(m.stack) != 0 {
+		t.Errorf("click on STATE: sort %v, reverse %v", c.opts.Sort, c.opts.Reverse)
+	}
+	// In a totals mode the CPU column is called TIME.
+	m = send(m, key("a"))
+	m = send(m, leftClick(column("TIME"), 1))
+	if c := cs(m); c.opts.Sort != table.SortCPU {
+		t.Errorf("click on TIME: sort %v", c.opts.Sort)
 	}
 }

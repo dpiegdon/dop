@@ -120,6 +120,23 @@ func (s *procs) arrow() string {
 	return "↓"
 }
 
+// sortBy sorts by the column called title, or reverses the order if that
+// is the sort column already; false if the column does not sort.
+func (s *procs) sortBy(title string) bool {
+	mode := s.opts.Totals.Mode
+	if s.opts.Sort.Title(mode) == title {
+		s.opts.Reverse = !s.opts.Reverse
+		return true
+	}
+	for k := s.opts.Sort.Next(); k != s.opts.Sort; k = k.Next() {
+		if k.Title(mode) == title {
+			s.opts.Sort, s.opts.Reverse = k, false
+			return true
+		}
+	}
+	return false
+}
+
 func (s *procs) sortColumn() ([]table.Col, string, string) {
 	return s.cols, s.opts.Sort.Title(s.opts.Totals.Mode), s.arrow()
 }

@@ -29,6 +29,7 @@ var helpText = []string{
 	"click on ▼ ▶\tfold or unfold the group",
 	"double click\tas enter",
 	"right button\tback",
+	"click on a column title\tsort by it; again: reverse the order",
 	"wheel\tmove the cursor; on the title: next, previous view",
 	"",
 	"Containers",

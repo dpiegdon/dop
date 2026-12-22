@@ -80,6 +80,9 @@ type sorted interface {
 	// sortColumn returns the screen's fitted columns, the title of the
 	// one rows are ordered by, and "↑" or "↓" for the direction.
 	sortColumn() (cols []table.Col, title, arrow string)
+	// sortBy orders rows by the column called title, or reverses the
+	// order if they are already; false if that column does not sort.
+	sortBy(title string) bool
 }
 
 // closer is implemented by screens that must clean up when popped.
