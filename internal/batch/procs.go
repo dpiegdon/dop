@@ -18,9 +18,9 @@ func WriteProcs(w io.Writer, snap table.Snapshot, opts table.ProcOptions) error 
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "dop %s   %s   %d processes\n", snap.Time.Format("15:04:05"), name, len(snap.Procs))
+	fmt.Fprintf(&b, "dop %s   %s   %d processes\n", snap.Time.Format("15:04:05"), table.Clean(name), len(snap.Procs))
 	if snap.Err != nil {
-		fmt.Fprintf(&b, "error: %v\n", snap.Err)
+		fmt.Fprintf(&b, "error: %s\n", table.Clean(snap.Err.Error()))
 	}
 	if found && snap.ProcsOK {
 		cols := table.Fit(table.ProcCols(), lineWidth)

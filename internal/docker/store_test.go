@@ -172,3 +172,23 @@ func TestStoreRetriesFailedInspect(t *testing.T) {
 	d.Set(fakedocker.Container{ID: "late", Name: "late", State: "running"}, "start")
 	waitFor(t, "the container after failed inspects", func() bool { return slices.Contains(names(s), "late:running") })
 }
+
+// A container whose inspect hangs is left out; the others still appear.
+func TestSyncSkipsStuckContainer(t *testing.T) {
+	d, c := startFake(t)
+	c.SetTimeout(100 * time.Millisecond)
+	d.Set(fakedocker.Container{ID: "ok", Name: "ok", State: "running"}, "")
+	d.Set(fakedocker.Container{ID: "stuck", Name: "stuck", State: "running"}, "")
+	release := d.Hold("/containers/stuck/json")
+	s := docker.NewStore(c)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := s.Sync(ctx); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if got := names(s); !slices.Equal(got, []string{"ok:running"}) {
+		t.Errorf("after sync: %v", got)
+	}
+	release()
+	waitFor(t, "retry of the stuck container", func() bool { return len(s.Containers()) == 2 })
+}

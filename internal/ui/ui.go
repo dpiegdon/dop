@@ -356,7 +356,7 @@ func (m Model) View() string {
 	b.WriteString(m.titleLine(top.title(&m)))
 	b.WriteByte('\n')
 	if m.snap.Err != nil {
-		b.WriteString(styled(table.Bad, m.fit(fmt.Sprintf("docker: %v (retrying)", m.snap.Err))))
+		b.WriteString(styled(table.Bad, m.fit(table.Clean(fmt.Sprintf("docker: %v (retrying)", m.snap.Err)))))
 		b.WriteByte('\n')
 	}
 	if h := top.header(&m); h != "" {

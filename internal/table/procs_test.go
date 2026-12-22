@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mattn/go-runewidth"
 
@@ -157,6 +158,25 @@ func TestBuildProcsTree(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("by cpu:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+func TestBuildProcsTreeDeep(t *testing.T) {
+	const n = 20000
+	procs := make([]sample.Process, n)
+	for i := range procs {
+		procs[i] = sample.Process{Pid: i + 1, PPid: i, Cmdline: "p"}
+	}
+	start := time.Now()
+	rows := BuildProcs(procs, ProcOptions{Sort: ProcPID, Tree: true})
+	if len(rows) != n {
+		t.Fatalf("%d rows, want %d", len(rows), n)
+	}
+	if w := len([]rune(rows[n-1].Prefix)); w > 2*maxTreeDepth {
+		t.Errorf("deepest prefix is %d cells wide, want at most %d", w, 2*maxTreeDepth)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("a chain of %d processes took %v", n, d)
 	}
 }
 

@@ -386,3 +386,15 @@ func TestPressureColumn(t *testing.T) {
 		t.Errorf("groups by psi: %s", got)
 	}
 }
+
+func TestCleanInvisible(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\u202eb\u200bc\u2028d\u009b":     "a?b?c?d?",              // direction override, zero width space, line separator, C1
+		"e\u0301 ü 日本 👨\u200d👩":            "e\u0301 ü 日本 👨\u200d👩", // ordinary marks and joined emoji stay
+		"x" + strings.Repeat("\u0301", 50): "x" + strings.Repeat("\u0301", maxMarks),
+	} {
+		if got := Clean(in); got != want {
+			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -300,6 +300,9 @@ func (c *Client) ListImages(ctx context.Context) ([]*Image, error) {
 	return out, nil
 }
 
+// usageTimeout bounds the disk usage request.
+const usageTimeout = 5 * time.Minute
+
 // VolumeSizes returns the disk usage of volumes by name, without those whose
 // size the daemon does not know. It can take long, as the daemon walks every
 // volume's files.
@@ -319,7 +322,7 @@ func (c *Client) VolumeSizes(ctx context.Context) (map[string]int64, error) {
 		}
 	}
 	query := url.Values{"type": {"volume"}, "verbose": {"1"}}
-	if err := c.getJSON(ctx, "/system/df", query, &resp); err != nil {
+	if err := c.getJSONWithin(ctx, usageTimeout, "/system/df", query, &resp); err != nil {
 		return nil, err
 	}
 	sizes := map[string]int64{}
@@ -356,7 +359,7 @@ func (c *Client) InspectRaw(ctx context.Context, kind Kind, id string) ([]byte, 
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDocument))
 	if err != nil {
 		return nil, err
 	}

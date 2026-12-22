@@ -186,7 +186,7 @@ func (s *Sampler) readProcess(pid int) (p Process, startTime uint64, c procCount
 	if data, err := s.r.read(filepath.Join(dir, "status")); err == nil {
 		p.UID, p.NSPid = parsePidStatus(data)
 	}
-	if data, err := s.r.read(filepath.Join(dir, "cmdline")); err == nil {
+	if data, err := s.r.readMax(filepath.Join(dir, "cmdline"), maxCmdline); err == nil {
 		p.Cmdline = parseCmdline(data)
 	}
 	data, err = s.r.read(filepath.Join(dir, "io"))

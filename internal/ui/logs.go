@@ -19,13 +19,14 @@ import (
 )
 
 const (
-	logTail         = 200    // lines requested from before the screen was opened
-	logTailMin      = 20     // the least of them per container of a group
-	logCapacity     = 5000   // lines kept
-	logBatch        = 500    // lines per message
-	logFullCapacity = 200000 // logCapacity for the log since the start
-	logFullBatch    = 5000   // logBatch for the log since the start
-	logNameWidth    = 24     // widest container name in front of lines
+	logTail         = 200      // lines requested from before the screen was opened
+	logTailMin      = 20       // the least of them per container of a group
+	logCapacity     = 5000     // lines kept
+	logBatch        = 500      // lines per message
+	logFullCapacity = 200000   // logCapacity for the log since the start
+	logFullBatch    = 5000     // logBatch for the log since the start
+	logNameWidth    = 24       // widest container name in front of lines
+	logMaxBytes     = 64 << 20 // text kept, whatever the number of lines
 )
 
 // logs shows the end of the logs of one or several containers, or all since
@@ -44,12 +45,13 @@ type logs struct {
 	dropped bool     // lines were dropped since the streams were started
 
 	// buf and rows are in the order of compareRows.
-	buf  []*logRow
-	next int       // seq of the next line
-	end  *logRow   // the closing line, nil while a stream is open
-	rows []*logRow // buf filtered; end is shown below
-	hits int       // rows that match the search
-	cols []table.Col
+	buf   []*logRow
+	bytes int       // length of the text in buf
+	next  int       // seq of the next line
+	end   *logRow   // the closing line, nil while a stream is open
+	rows  []*logRow // buf filtered; end is shown below
+	hits  int       // rows that match the search
+	cols  []table.Col
 
 	filter, search filter
 	applied        logPatterns // what rows and hits were computed with
@@ -207,7 +209,7 @@ func (s *logs) start(m *Model) {
 func (s *logs) toggleFull(m *Model) {
 	s.close(m)
 	s.full, s.dropped = !s.full, false
-	s.buf, s.rows, s.hits, s.end = nil, nil, 0, nil
+	s.buf, s.rows, s.hits, s.end, s.bytes = nil, nil, 0, nil, 0
 	for _, c := range s.members {
 		c.open = false
 	}
@@ -355,16 +357,22 @@ func (s *logs) ended(it logItem) (row *logRow) {
 }
 
 // add merges ordered rows into buf and, if they pass the filter, into rows,
-// and drops the oldest beyond the capacity.
+// and drops the oldest beyond the capacity in lines or bytes.
 func (s *logs) add(add []*logRow) {
 	s.buf = mergeRows(s.buf, add)
 	s.rows = mergeRows(s.rows, s.pick(add))
+	for _, r := range add {
+		s.bytes += len(r.text)
+	}
 	capacity := logCapacity
 	if s.full {
 		capacity = logFullCapacity
 	}
-	over := len(s.buf) - capacity
-	if over <= 0 {
+	over := 0
+	for ; over < len(s.buf)-1 && (len(s.buf)-over > capacity || s.bytes > logMaxBytes); over++ {
+		s.bytes -= len(s.buf[over].text)
+	}
+	if over == 0 {
 		return
 	}
 	s.dropped = true

@@ -34,7 +34,7 @@ func Write(w io.Writer, snap table.Snapshot, opts table.Options) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "dop %s   %s\n", snap.Time.Format("15:04:05"), Summary(snap))
 	if snap.Err != nil {
-		fmt.Fprintf(&b, "error: %v\n", snap.Err)
+		fmt.Fprintf(&b, "error: %s\n", table.Clean(snap.Err.Error()))
 	}
 	cols := table.ContainerCols()
 	for i := range cols {

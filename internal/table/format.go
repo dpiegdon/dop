@@ -46,8 +46,8 @@ func Format(r *Row, now time.Time) Cells {
 		c.State = fmt.Sprintf("%d/%d up", r.Running, r.Total)
 		c.Health = r.Health
 	} else {
-		c.Health = r.Container.Health
-		c.State = containerState(r.Container, now)
+		c.Health = Clean(r.Container.Health)
+		c.State = Clean(containerState(r.Container, now))
 		c.Dim = !r.Container.Running()
 	}
 	if r.Published > 0 {

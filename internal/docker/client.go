@@ -24,10 +24,11 @@ const DefaultHost = "unix:///var/run/docker.sock"
 
 // Client talks to a Docker daemon.
 type Client struct {
-	http   *http.Client
-	host   string
-	scheme string // of request URLs
-	local  bool
+	http    *http.Client
+	host    string
+	scheme  string // of request URLs
+	local   bool
+	timeout time.Duration // of a request for a document
 }
 
 // NewClient returns a client for host, a unix:// socket or a tcp:// address.
@@ -62,9 +63,10 @@ func NewClient(host string) (*Client, error) {
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	return &Client{
-		host:   host,
-		scheme: scheme,
-		local:  network == "unix",
+		host:    host,
+		scheme:  scheme,
+		local:   network == "unix",
+		timeout: requestTimeout,
 		http: &http.Client{
 			Transport: &http.Transport{
 				// The stats API source fetches many containers at once.
@@ -78,6 +80,9 @@ func NewClient(host string) (*Client, error) {
 		},
 	}, nil
 }
+
+// SetTimeout changes how long a request for a document may take.
+func (c *Client) SetTimeout(d time.Duration) { c.timeout = d }
 
 // Host returns the daemon address in use.
 func (c *Client) Host() string { return c.host }
@@ -124,13 +129,28 @@ func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.
 	return resp, nil
 }
 
+const (
+	// requestTimeout bounds a request for a document.
+	requestTimeout = 10 * time.Second
+
+	// maxDocument bounds a document, in bytes.
+	maxDocument = 64 << 20
+)
+
+// getJSON decodes a document into out; it gives up after requestTimeout.
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values, out any) error {
+	return c.getJSONWithin(ctx, c.timeout, path, query, out)
+}
+
+func (c *Client) getJSONWithin(ctx context.Context, timeout time.Duration, path string, query url.Values, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	resp, err := c.get(ctx, path, query)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	return json.NewDecoder(resp.Body).Decode(out)
+	return json.NewDecoder(io.LimitReader(resp.Body, maxDocument)).Decode(out)
 }
 
 // ListIDs returns the IDs of all containers, running or not.

@@ -186,13 +186,29 @@ func Pad(s string, width int, right bool) string {
 	return runewidth.FillRight(s, width)
 }
 
+// maxMarks is how many combining characters in a row Clean keeps.
+const maxMarks = 4
+
 // Clean makes untrusted text safe to print: control characters (including
-// escape sequences and newlines) and invalid UTF-8 become "?".
+// escape sequences and newlines), invisible format characters (including
+// those that change the text direction), line separators and invalid UTF-8
+// become "?". Long runs of combining characters, which take no width, are
+// cut.
 func Clean(s string) string {
+	const joiner = '\u200d' // joins emoji
+	marks := 0
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == utf8.RuneError {
+		switch {
+		case r == joiner, unicode.In(r, unicode.Mn, unicode.Me):
+			if marks++; marks > maxMarks {
+				return -1
+			}
+			return r
+		case unicode.IsControl(r), r == utf8.RuneError, unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp):
+			marks = 0
 			return '?'
 		}
+		marks = 0
 		return r
 	}, s)
 }

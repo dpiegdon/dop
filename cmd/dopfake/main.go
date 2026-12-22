@@ -42,6 +42,18 @@ func run(dir string) error {
 	if err != nil {
 		return err
 	}
+	// Files in DIR are replaced: refuse a directory that is not dopfake's.
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, e := range entries {
+		switch e.Name() {
+		case "cgroup", "proc", "docker.sock":
+		default:
+			return fmt.Errorf("%s: not empty and not a dopfake directory (found %s)", dir, e.Name())
+		}
+	}
 	t := tree{cgroup: filepath.Join(dir, "cgroup"), proc: filepath.Join(dir, "proc")}
 	for _, d := range []string{t.cgroup, t.proc} {
 		if err := os.MkdirAll(d, 0o755); err != nil {

@@ -136,12 +136,16 @@ func (s *Store) Sync(ctx context.Context) error {
 		return err
 	}
 	fresh := make(map[string]*Container, len(ids))
+	var skipped []string
 	for _, id := range ids {
 		c, err := s.client.Inspect(ctx, id)
-		if isNotFound(err) {
-			continue // removed between list and inspect
-		}
-		if err != nil {
+		switch {
+		case isNotFound(err): // removed between list and inspect
+			continue
+		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+			skipped = append(skipped, id) // one stuck container must not hide the others
+			continue
+		case err != nil:
 			return err
 		}
 		fresh[c.ID] = c
@@ -162,6 +166,9 @@ func (s *Store) Sync(ctx context.Context) error {
 	s.err = nil
 	s.mu.Unlock()
 	s.notify()
+	for _, id := range skipped {
+		go s.refresh(ctx, id)
+	}
 	return nil
 }
 

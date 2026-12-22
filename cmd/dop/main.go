@@ -31,7 +31,7 @@ var version = "0.5.1"
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "dop:", err)
+		fmt.Fprintln(os.Stderr, "dop:", table.Clean(err.Error()))
 		os.Exit(1)
 	}
 }

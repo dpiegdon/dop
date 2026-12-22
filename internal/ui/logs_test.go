@@ -333,6 +333,26 @@ func TestLogsBufferCap(t *testing.T) {
 	r.wantBody("paused view after dropping", "5007,5008,5009")
 }
 
+func TestLogsByteBudget(t *testing.T) {
+	r := newLogRun(t, 140, 5)
+	r.open()
+	long := strings.Repeat("x", 1<<20)
+	for i := range 70 {
+		r.emit(docker.LogLine{Text: long}, docker.LogLine{Text: fmt.Sprintf("short %02d", i)})
+	}
+	s := r.logs()
+	if s.bytes > logMaxBytes || len(s.buf) >= 140 || len(s.buf) < 100 {
+		t.Errorf("%d lines, %d bytes kept", len(s.buf), s.bytes)
+	}
+	sum := 0
+	for _, row := range s.buf {
+		sum += len(row.text)
+	}
+	if sum != s.bytes || !s.dropped {
+		t.Errorf("counted %d bytes, kept %d; dropped %v", s.bytes, sum, s.dropped)
+	}
+}
+
 func TestLogsCloseCancels(t *testing.T) {
 	r := newLogRun(t, 140, 8)
 	r.open()

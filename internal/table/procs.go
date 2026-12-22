@@ -121,14 +121,32 @@ func procTree(sorted []*sample.Process, filter string) []ProcRow {
 		}
 	}
 	// /proc is not read atomically, so with PID reuse parents can appear to
-	// form a cycle. Cut each one, or its members would have no root.
+	// form a cycle. Cut each one at its first member, or its members would
+	// have no root.
+	const unseen, walking, rooted = 0, 1, 2
+	state := make(map[*sample.Process]int, len(sorted))
+	order := make(map[*sample.Process]int, len(sorted))
+	for i, p := range sorted {
+		order[p] = i
+	}
 	for _, p := range sorted {
-		a := parent[p]
-		for steps := 0; a != nil && a != p && steps < len(sorted); steps++ {
-			a = parent[a]
+		var path []*sample.Process
+		a := p
+		for ; a != nil && state[a] == unseen; a = parent[a] {
+			state[a] = walking
+			path = append(path, a)
 		}
-		if a == p {
-			delete(parent, p)
+		if a != nil && state[a] == walking { // a is on its own path
+			first := a
+			for q := parent[a]; q != a; q = parent[q] {
+				if order[q] < order[first] {
+					first = q
+				}
+			}
+			delete(parent, first)
+		}
+		for _, q := range path {
+			state[q] = rooted
 		}
 	}
 
@@ -149,23 +167,29 @@ func procTree(sorted []*sample.Process, filter string) []ProcRow {
 	}
 
 	var rows []ProcRow
-	var below func(p *sample.Process, indent string)
-	below = func(p *sample.Process, indent string) {
+	var below func(p *sample.Process, indent string, depth int)
+	below = func(p *sample.Process, indent string, depth int) {
 		for i, c := range children[p] {
 			branch, next := "├ ", "│ "
 			if i == len(children[p])-1 {
 				branch, next = "└ ", "  "
 			}
+			if depth >= maxTreeDepth { // deeper levels are drawn at this one
+				branch, next = "", ""
+			}
 			rows = append(rows, procRow(c, indent+branch))
-			below(c, indent+next)
+			below(c, indent+next, depth+1)
 		}
 	}
 	for _, p := range children[nil] {
 		rows = append(rows, procRow(p, ""))
-		below(p, "")
+		below(p, "", 1)
 	}
 	return rows
 }
+
+// maxTreeDepth is the deepest level of the process tree that is indented.
+const maxTreeDepth = 32
 
 func procRow(p *sample.Process, prefix string) ProcRow {
 	return ProcRow{P: p, Key: fmt.Sprintf("p:%d", p.Pid), Prefix: prefix}

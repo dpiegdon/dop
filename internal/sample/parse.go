@@ -17,6 +17,12 @@ type reader struct {
 }
 
 func (r *reader) read(path string) ([]byte, error) {
+	return r.readMax(path, maxFileSize)
+}
+
+// readMax is read with another bound, which the result may exceed by less
+// than one buffer.
+func (r *reader) readMax(path string, limit int) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -27,10 +33,10 @@ func (r *reader) read(path string) ([]byte, error) {
 	}
 	r.buf = r.buf[:0]
 	for {
+		if len(r.buf) >= limit {
+			return r.buf, nil
+		}
 		if len(r.buf) == cap(r.buf) {
-			if len(r.buf) >= maxFileSize {
-				return r.buf, nil
-			}
 			r.buf = append(r.buf, 0)[:len(r.buf)]
 		}
 		n, err := f.Read(r.buf[len(r.buf):cap(r.buf)])
