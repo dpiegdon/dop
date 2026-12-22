@@ -1,0 +1,14 @@
+{
+  "body": "User request: / search with n/N in the detail and raw JSON screens, like in logs; i toggles between details and raw JSON once in details.",
+  "created_at": "2026-12-22T19:44:06+00:00",
+  "id": "T-39",
+  "labels": [
+    "feature",
+    "ux",
+    "agent",
+    "ready"
+  ],
+  "priority": 3,
+  "title": "Search in details and raw JSON; i toggles between them",
+  "updated_at": "2026-12-22T19:44:06+00:00"
+}
