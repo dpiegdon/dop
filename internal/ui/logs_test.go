@@ -278,9 +278,12 @@ func TestLogsFilter(t *testing.T) {
 	r.wantBody("new lines", "error: Foo,POST /foo,more foo")
 	r.press("&", "x")
 	r.wantBody("no match", "no matching lines")
-	r.press("esc")
-	r.wantBody("cleared", "error: Foo,POST /foo,nothing,more foo")
-	r.logs() // esc did not pop
+	r.press("esc") // cancels the change
+	r.wantBody("cancelled", "error: Foo,POST /foo,more foo")
+	r.press("&", "ctrl+u")
+	r.wantBody("cleared while typing", "error: Foo,POST /foo,nothing,more foo") // the newest that fit
+	r.press("enter")
+	r.logs() // still open
 }
 
 func TestLogsStyleAndEscapes(t *testing.T) {

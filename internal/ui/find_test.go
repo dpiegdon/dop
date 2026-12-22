@@ -123,3 +123,25 @@ func TestMark(t *testing.T) {
 		t.Errorf("mark: %q, want %q", strings.Join(got, " "), want)
 	}
 }
+
+func TestPromptEditing(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 120, Height: 12}, snapshot(60, 30))
+	m = typeText(send(m, key("/")), "web")
+	m = send(m, tea.KeyMsg{Type: tea.KeyCtrlU})
+	if c := cs(m); c.filter.text != "" || !c.filter.typing {
+		t.Fatalf("ctrl+u clears the text and keeps the prompt: %q, typing %v", c.filter.text, c.filter.typing)
+	}
+	m = send(typeText(m, "db"), key("enter"))
+	if c := cs(m); c.filter.text != "db" || c.filter.typing {
+		t.Fatalf("enter keeps the text: %q", c.filter.text)
+	}
+	// esc while typing restores what was there before.
+	m = send(typeText(send(m, key("/")), "xyz"), key("esc"))
+	if c := cs(m); c.filter.text != "db" || c.filter.typing || len(m.stack) != 0 {
+		t.Errorf("esc cancels the change: %q, typing %v", c.filter.text, c.filter.typing)
+	}
+	// Outside the prompt esc clears the filter.
+	if m = send(m, key("esc")); cs(m).filter.text != "" {
+		t.Error("esc outside the prompt clears the filter")
+	}
+}

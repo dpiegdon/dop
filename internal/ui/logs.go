@@ -518,9 +518,9 @@ func (s *logs) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 	}
 	switch msg.String() {
 	case "/":
-		s.search.typing = true
+		s.search.open()
 	case "&":
-		s.filter.typing = true
+		s.filter.open()
 	case "esc":
 		switch {
 		case s.search.text != "":

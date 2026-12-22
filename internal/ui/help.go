@@ -17,6 +17,7 @@ var helpText = []string{
 	"↓ ↑, j k\tmove the cursor; ↑ on the first row hides it",
 	"PgDn PgUp, End Home, G g\tmove by page, to the last, to the first row",
 	"/\tfilter the list; enter keeps it, esc clears it",
+	"while typing\tctrl+u clears the text, esc cancels the change",
 	"i\tdetails of the row",
 	"e\tevent pane on or off",
 	"a\trates; totals since the switch; totals since start",

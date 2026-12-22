@@ -611,7 +611,11 @@ func (l *list) navigate(msg tea.KeyMsg, page int) bool {
 type filter struct {
 	text   string
 	typing bool
+	before string // text when typing began, restored by esc
 }
+
+// open starts typing.
+func (f *filter) open() { f.typing, f.before = true, f.text }
 
 // key handles a key press and says whether it used it: all while typing, "/"
 // and esc otherwise.
@@ -619,7 +623,7 @@ func (f *filter) key(msg tea.KeyMsg) bool {
 	if !f.typing {
 		switch {
 		case msg.String() == "/":
-			f.typing = true
+			f.open()
 		case msg.Type == tea.KeyEsc && f.text != "":
 			f.text = ""
 		default:
@@ -632,6 +636,8 @@ func (f *filter) key(msg tea.KeyMsg) bool {
 		f.typing = false
 	case tea.KeyEsc, tea.KeyCtrlC:
 		f.typing = false
+		f.text = f.before
+	case tea.KeyCtrlU:
 		f.text = ""
 	case tea.KeyBackspace:
 		if r := []rune(f.text); len(r) > 0 {
@@ -645,7 +651,7 @@ func (f *filter) key(msg tea.KeyMsg) bool {
 
 // prompt is the input line while typing.
 func (f *filter) prompt(name string) string {
-	return name + ": " + f.text + "█   (enter keep, esc clear)"
+	return name + ": " + f.text + "█   (enter keep, ctrl+u clear, esc cancel)"
 }
 
 // help prefixes the key hints with the filter's state.

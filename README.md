@@ -82,7 +82,7 @@ Everywhere:
 | `1` `2` `3` `4` | containers, networks, volumes, images |
 | `tab`, `shift+tab` | next, previous view |
 | `↓` `↑` or `j` `k`, `PgDn` `PgUp`, `End` `Home` or `G` `g` | move the cursor |
-| `/` | filter a list: `enter` keeps it, `esc` clears it |
+| `/` | filter a list: `enter` keeps it, `esc` clears it. While typing: `ctrl+u` clears the text, `esc` cancels the change |
 | `i` | details of the row; in the process view, of the container |
 | `e` | event pane on or off |
 | `a` | rates, totals since the switch, totals since start; see [Totals](#totals) |

@@ -47,7 +47,7 @@ func (f *finder) key(msg tea.KeyMsg, texts []string, l *list) bool {
 	}
 	switch msg.String() {
 	case "/":
-		f.search.typing = true
+		f.search.open()
 	case "esc":
 		if f.search.text == "" {
 			return false
