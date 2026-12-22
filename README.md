@@ -123,7 +123,8 @@ With mouse support on, most terminals select text only with `shift` held.
 | networks, volumes, images | `enter` | details of the row |
 | volumes, images | `u` | unused only: those no container uses |
 | details | `enter`, `→` | follow the link at the cursor (lines marked `→`) |
-| details | `I` | raw inspect JSON |
+| details | `i` | raw inspect JSON; again: back to the details |
+| details, JSON | `/`, `n` `N` | search; next, previous match. `esc` clears the search |
 | container details | `e` | show or mask environment values |
 | logs | `/` | search, instead of filter: `enter` jumps to the nearest match at or above the current line, `esc` clears it |
 | logs | `n` `N` | next newer, older match |

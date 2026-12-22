@@ -29,6 +29,7 @@ type detail struct {
 	rows    []detailLine
 	cols    []table.Col
 	list    list
+	find    finder
 }
 
 func newDetail(kind docker.Kind, id string) screen {
@@ -58,6 +59,7 @@ func (s *detail) refresh(m *Model) {
 		keys[i] = rows[i].key
 	}
 	s.list.sync(keys, m.bodyHeight())
+	s.find.count(s.texts())
 }
 
 func (s *detail) close(m *Model) { setNetworkFocus(m, "") }
@@ -73,9 +75,22 @@ func setNetworkFocus(m *Model, networkID string) {
 	}
 }
 
-func (s *detail) capturing() bool { return false }
+// texts returns the lines as plain text, for searching.
+func (s *detail) texts() []string {
+	out := make([]string, len(s.rows))
+	for i := range s.rows {
+		out[i] = cellText(s.rows[i].cell)
+	}
+	return out
+}
+
+func (s *detail) capturing() bool { return s.find.search.typing }
 
 func (s *detail) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
+	if s.find.key(msg, s.texts(), &s.list) {
+		s.refresh(m)
+		return true, nil
+	}
 	if !s.list.navigate(msg, m.bodyHeight()) {
 		switch msg.String() {
 		case "enter", "right":
@@ -85,7 +100,7 @@ func (s *detail) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 				}
 			}
 			return true, nil
-		case "I":
+		case "i", "I":
 			return true, s.inspectRaw(m)
 		case "e":
 			if s.kind != docker.KindContainer {
@@ -106,7 +121,8 @@ func (s *detail) inspectRaw(m *Model) tea.Cmd {
 	if inspect == nil {
 		return nil
 	}
-	view := &raw{heading: s.title(m) + "  (raw)", text: []string{"loading…"}}
+	heading := fmt.Sprintf("dop  %s: %s  (raw)", s.kind, table.Clean(s.name))
+	view := &raw{heading: heading, text: []string{"loading…"}}
 	m.push(view)
 	kind, id := s.kind, s.id
 	return func() tea.Msg {
@@ -116,26 +132,26 @@ func (s *detail) inspectRaw(m *Model) tea.Cmd {
 }
 
 func (s *detail) title(*Model) string {
-	return fmt.Sprintf("dop  %s: %s", s.kind, table.Clean(s.name))
+	return fmt.Sprintf("dop  %s: %s", s.kind, table.Clean(s.name)) + s.find.title()
 }
 
 func (s *detail) header(*Model) string { return "" }
 
 func (s *detail) help(*Model) string {
-	h := "? help  ↑↓ move  enter follow  I json  q back"
+	h := "? help  ↑↓ move  enter follow  / search  n next  i json  q back"
 	switch s.kind {
 	case docker.KindContainer:
 		h += "  e env"
 	case docker.KindNetwork:
 		h += "  a totals"
 	}
-	return h
+	return s.find.help(h)
 }
 
 func (s *detail) lines(m *Model, height int) []string {
 	var out []string
 	for i := s.list.offset; i < len(s.rows) && len(out) < height; i++ {
-		out = append(out, m.row(s.cols, []table.Cell{s.rows[i].cell}, table.Plain, s.list.is(i)))
+		out = append(out, m.foundLine(s.rows[i].cell, table.Plain, s.list.is(i), s.find.needle()))
 	}
 	return out
 }
@@ -168,6 +184,7 @@ type raw struct {
 	failed  bool
 	cols    []table.Col
 	list    list
+	find    finder
 }
 
 func (s *raw) message(m *Model, msg tea.Msg) {
@@ -189,21 +206,30 @@ func (s *raw) message(m *Model, msg tea.Msg) {
 func (s *raw) refresh(m *Model) {
 	s.cols = lineCols(m.width)
 	s.list.sync(lineKeys(len(s.text)), m.bodyHeight())
+	s.find.count(s.text)
 }
 
-func (s *raw) capturing() bool { return false }
+func (s *raw) capturing() bool { return s.find.search.typing }
 
 func (s *raw) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
-	if !s.list.navigate(msg, m.bodyHeight()) {
+	switch {
+	case s.find.key(msg, s.text, &s.list):
+	case s.list.navigate(msg, m.bodyHeight()):
+	case msg.String() == "i", msg.String() == "I":
+		m.pop()
+		return true, nil
+	default:
 		return false, nil
 	}
 	s.refresh(m)
 	return true, nil
 }
 
-func (s *raw) title(*Model) string  { return s.heading }
+func (s *raw) title(*Model) string  { return s.heading + s.find.title() }
 func (s *raw) header(*Model) string { return "" }
-func (s *raw) help(*Model) string   { return "↑↓ move  q back" }
+func (s *raw) help(*Model) string {
+	return s.find.help("? help  ↑↓ move  / search  n next  i details  q back")
+}
 
 func (s *raw) lines(m *Model, height int) []string {
 	base := table.Plain
@@ -212,7 +238,7 @@ func (s *raw) lines(m *Model, height int) []string {
 	}
 	var out []string
 	for i := s.list.offset; i < len(s.text) && len(out) < height; i++ {
-		out = append(out, m.row(s.cols, []table.Cell{table.Text(s.text[i])}, base, s.list.is(i)))
+		out = append(out, m.foundLine(table.Text(s.text[i]), base, s.list.is(i), s.find.needle()))
 	}
 	return out
 }
