@@ -1,0 +1,3 @@
+{"actor": "claude", "at": "2026-12-22T09:17:01+00:00", "kind": "created", "ref": "main@e27d868", "text": "Indicate values unreadable for lack of permission"}
+{"actor": "claude", "at": "2026-12-22T09:17:01+00:00", "kind": "claimed", "ref": "main@e27d868", "text": "claude"}
+{"actor": "claude", "at": "2026-12-22T09:20:39+00:00", "kind": "closed", "ref": "main@766d55a", "text": "make check passes. Sampler test with really unreadable files (chmod, skipped as root), table and UI tests. Seen in tmux as non-root against a frozen copy of the dopfake tree with unreadable net, io and root: ? in NET, READ/s, WRITE/s, 999? as user, rx ? tx ? in network details, \u2265 on group sums, title note, help section. Not checked on a real host; detail titles carry no note."}
