@@ -33,7 +33,7 @@ var helpText = []string{
 	"right button\tback",
 	"click on a column title\tsort by it; again: reverse the order",
 	"wheel\tmove the cursor; on the title: next, previous view",
-	"shift+wheel\tscroll the columns; also alt+wheel and a sideways wheel",
+	"alt+wheel\tscroll the columns; also a sideways wheel",
 	"",
 	"Containers",
 	"enter\tprocesses of the container; fold a group row",

@@ -105,7 +105,7 @@ Mouse:
 | right button | back, as `esc` |
 | click on a column title | sort by that column; on the sort column: reverse the order |
 | wheel | move the cursor by one row, text screens (logs, JSON, help) by 3 lines; on the title: next, previous view |
-| `shift`+wheel, `alt`+wheel, sideways wheel | scroll the columns, as `←` `→` |
+| `alt`+wheel, sideways wheel | scroll the columns, as `←` `→`. `shift`+wheel too where the terminal passes it on; most keep `shift` for selecting text |
 
 With mouse support on, most terminals select text only with `shift` held.
 
