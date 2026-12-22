@@ -27,7 +27,7 @@ import (
 
 // version is the release (semver); a build may override it with
 // -ldflags "-X main.version=...".
-var version = "0.5.1"
+var version = "0.6.0"
 
 func main() {
 	if err := run(); err != nil {
