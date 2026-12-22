@@ -2,6 +2,8 @@ package sample
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -177,13 +179,13 @@ func parseIOStat(data []byte) (rbytes, wbytes uint64) {
 
 // readNetDev sums rx and tx bytes over all interfaces but lo from
 // /proc/PID/net/dev.
-func (s *Sampler) readNetDev(pid int) (rx, tx uint64, ok bool) {
+func (s *Sampler) readNetDev(pid int) (rx, tx uint64, err error) {
 	if pid <= 0 {
-		return 0, 0, false
+		return 0, 0, fs.ErrNotExist
 	}
 	data, err := s.r.read(filepath.Join(s.cfg.ProcRoot, strconv.Itoa(pid), "net", "dev"))
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, err
 	}
 	parseNetDev(data, func(name []byte, r, t uint64) {
 		if string(name) != "lo" {
@@ -191,8 +193,11 @@ func (s *Sampler) readNetDev(pid int) (rx, tx uint64, ok bool) {
 			tx += t
 		}
 	})
-	return rx, tx, true
+	return rx, tx, nil
 }
+
+// denied reports whether err is a lack of permission.
+func denied(err error) bool { return errors.Is(err, fs.ErrPermission) }
 
 // parseNetDev calls fn with the byte counters of every interface in data,
 // which has the format of /proc/net/dev.

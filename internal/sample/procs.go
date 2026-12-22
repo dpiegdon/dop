@@ -80,6 +80,7 @@ func (s *Sampler) Processes(now time.Time, t Target) (procs []Process, ok bool) 
 	users := s.procs.users.lookup(now, s.cfg.ProcRoot, t.Pid)
 	for i := range procs {
 		procs[i].User = users[procs[i].UID]
+		procs[i].UserDenied = s.procs.users.denied
 	}
 	return procs, true
 }
@@ -184,7 +185,8 @@ func (s *Sampler) readProcess(pid int) (p Process, startTime uint64, c procCount
 	if data, err := s.r.read(filepath.Join(dir, "cmdline")); err == nil {
 		p.Cmdline = parseCmdline(data)
 	}
-	if data, err := s.r.read(filepath.Join(dir, "io")); err == nil {
+	data, err = s.r.read(filepath.Join(dir, "io"))
+	if p.IODenied = denied(err); err == nil {
 		var rok, wok bool
 		c.rbytes, rok = keyedValue(data, "read_bytes:")
 		c.wbytes, wok = keyedValue(data, "write_bytes:")

@@ -8,6 +8,9 @@ import (
 // IfRate is the traffic of a network interface or of a container on a network.
 type IfRate struct {
 	Rx, Tx float64 // bytes per second
+	// Denied is set, with no rates, when the counters cannot be read for
+	// lack of permission.
+	Denied bool
 }
 
 // ifaceState holds the previous counters of the host's interfaces.

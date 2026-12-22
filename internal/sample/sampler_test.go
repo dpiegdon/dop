@@ -409,7 +409,8 @@ func TestNetDev(t *testing.T) {
 		"  bad: 1 2 3",
 		"garbage",
 	))
-	rx, tx, ok := f.sampler().readNetDev(9)
+	rx, tx, err := f.sampler().readNetDev(9)
+	ok := err == nil
 	if !ok || rx != 2234 || tx != 6321 {
 		t.Errorf("readNetDev = %d, %d, %v; want 2234, 6321, true", rx, tx, ok)
 	}

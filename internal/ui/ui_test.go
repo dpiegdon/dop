@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -279,4 +280,16 @@ func TestPastedKeysAllApply(t *testing.T) {
 	if depth := len(next.(Model).stack); depth != 1 {
 		t.Errorf("stack depth %d after Iq, want 1", depth)
 	}
+}
+
+func TestLimitedNote(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("the note names the user")
+	}
+	s := snapshot(60, 30)
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 160, Height: 12}, s)
+	rejectView(t, m, "limited")
+	s.Entries[0].M.NetDenied = true
+	m = send(m, s)
+	wantView(t, m, "limited (not root)", "?")
 }

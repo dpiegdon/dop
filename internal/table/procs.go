@@ -195,6 +195,12 @@ func (r *ProcRow) Grid() []Cell {
 	user := Clean(p.User)
 	if user == "" && p.UID != -1 {
 		user = strconv.Itoa(p.UID)
+		if p.UserDenied {
+			user += Unknown
+		}
+	}
+	if p.IODenied {
+		read, write = Unknown, Unknown
 	}
 	if p.HasRates {
 		cpu = fmt.Sprintf("%.0f%%", p.CPUPercent)
@@ -220,8 +226,8 @@ func (r *ProcRow) Grid() []Cell {
 		Text(cpu),
 		Text(Bytes(float64(p.RSS))),
 		Text(strconv.Itoa(p.Threads)),
-		Text(read),
-		Text(write),
+		unknownDim(read),
+		unknownDim(write),
 		cell,
 	}
 }

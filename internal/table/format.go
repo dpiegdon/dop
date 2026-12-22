@@ -23,6 +23,17 @@ type Cells struct {
 	Group            bool // project or service row
 }
 
+// Unknown stands for a value that could not be read for lack of permission.
+const Unknown = "?"
+
+// unknownDim returns the cell of s, dimmed if s is Unknown.
+func unknownDim(s string) Cell {
+	if s == Unknown {
+		return Styled(s, Dim)
+	}
+	return Text(s)
+}
+
 // Format returns the text of row at time now.
 func Format(r *Row, now time.Time) Cells {
 	m := &r.Metrics
@@ -49,8 +60,13 @@ func Format(r *Row, now time.Time) Cells {
 			c.Net = Bytes(m.NetRx) + "/" + Bytes(m.NetTx)
 		}
 	}
-	if r.Kind == RowContainer && r.Container.NetworkMode == "host" {
+	switch {
+	case r.Kind == RowContainer && r.Container.NetworkMode == "host":
 		c.Net = "host"
+	case m.NetDenied && c.Net == "":
+		c.Net = Unknown
+	case m.NetDenied:
+		c.Net = "≥" + c.Net // some members could not be read
 	}
 	c.Mem = Bytes(float64(m.MemUsage))
 	c.Pids = fmt.Sprint(m.Pids)
@@ -226,7 +242,7 @@ func (c *Cells) Grid(bars bool, history []float64) []Cell {
 		Styled(sparkline(history, 10), Dim),
 		Text(c.Mem),
 		limitCell(bars, c.MemFrac, c.MemLimit, memFlag),
-		Text(c.Net),
+		unknownDim(c.Net),
 		Text(c.Disk),
 		Text(c.Pids),
 		Styled(c.Published, Warn),

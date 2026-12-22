@@ -98,7 +98,9 @@ func (s *Sampler) sampleContainer(now time.Time, t Target) Metrics {
 	}
 
 	if !t.HostNet {
-		cur.rx, cur.tx, cur.netOK = s.readNetDev(t.Pid)
+		var err error
+		cur.rx, cur.tx, err = s.readNetDev(t.Pid)
+		cur.netOK, m.NetDenied = err == nil, denied(err)
 	}
 	m.NetOK = cur.netOK
 

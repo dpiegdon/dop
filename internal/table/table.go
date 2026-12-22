@@ -317,6 +317,7 @@ func add(sum *sample.Metrics, m sample.Metrics) {
 	sum.Pids += m.Pids
 	sum.DiskRead += m.DiskRead
 	sum.DiskWrite += m.DiskWrite
+	sum.NetDenied = sum.NetDenied || m.NetDenied
 	if m.NetOK {
 		sum.NetOK = true
 		sum.NetRx += m.NetRx
@@ -351,4 +352,25 @@ func worseHealth(a, b string) string {
 		return b
 	}
 	return a
+}
+
+// Denied reports whether a value in the snapshot could not be read for lack
+// of permission.
+func (s *Snapshot) Denied() bool {
+	for _, e := range s.Entries {
+		if e.M.NetDenied {
+			return true
+		}
+	}
+	for _, p := range s.Procs {
+		if p.IODenied || p.UserDenied {
+			return true
+		}
+	}
+	for _, r := range s.EndpointRates {
+		if r.Denied {
+			return true
+		}
+	}
+	return false
 }

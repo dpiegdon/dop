@@ -2,6 +2,7 @@ package sample
 
 import (
 	"bytes"
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -43,8 +44,11 @@ func (s *Sampler) EndpointRates(now time.Time, targets []EndpointTarget) map[str
 			st = &endpointState{target: t}
 		}
 		if !st.hasBase || now.Sub(st.baseTime) >= minInterval {
-			cur, ok := s.readEndpoint(st)
-			if !ok {
+			cur, err := s.readEndpoint(st)
+			if err != nil {
+				if denied(err) {
+					rates[t.ID] = IfRate{Denied: true}
+				}
 				continue
 			}
 			st.update(now, cur)
@@ -72,19 +76,19 @@ func (st *endpointState) update(now time.Time, cur [2]uint64) {
 
 // readEndpoint reads the byte counters of st's target, looking up its
 // interface first if that is not known, gone or recreated.
-func (s *Sampler) readEndpoint(st *endpointState) (cur [2]uint64, ok bool) {
+func (s *Sampler) readEndpoint(st *endpointState) (cur [2]uint64, err error) {
 	t := st.target
 	if t.Only {
-		cur[0], cur[1], ok = s.readNetDev(t.Pid)
-		return cur, ok
+		cur[0], cur[1], err = s.readNetDev(t.Pid)
+		return cur, err
 	}
 	if t.Pid <= 0 || t.MAC == "" {
-		return cur, false
+		return cur, fs.ErrNotExist
 	}
 	dir := filepath.Join(s.cfg.ProcRoot, strconv.Itoa(t.Pid))
 	data, err := s.r.read(filepath.Join(dir, "net", "dev"))
 	if err != nil {
-		return cur, false
+		return cur, err
 	}
 	ifaces := make(map[string][2]uint64)
 	parseNetDev(data, func(name []byte, rx, tx uint64) {
@@ -92,21 +96,25 @@ func (s *Sampler) readEndpoint(st *endpointState) (cur [2]uint64, ok bool) {
 			ifaces[string(name)] = [2]uint64{rx, tx}
 		}
 	})
-	if cur, ok = ifaces[st.iface]; ok && cur[0] >= st.base[0] && cur[1] >= st.base[1] {
-		return cur, true
+	if cur, ok := ifaces[st.iface]; ok && cur[0] >= st.base[0] && cur[1] >= st.base[1] {
+		return cur, nil
 	}
 	// Through the container's root, since its sysfs mount shows its own
 	// network namespace.
 	sys := filepath.Join(dir, "root", "sys", "class", "net")
+	err = fs.ErrNotExist
 	for name, c := range ifaces {
-		addr, err := s.r.read(filepath.Join(sys, name, "address"))
-		if err == nil && strings.EqualFold(string(bytes.TrimSpace(addr)), t.MAC) {
+		addr, rerr := s.r.read(filepath.Join(sys, name, "address"))
+		if denied(rerr) {
+			err = rerr
+		}
+		if rerr == nil && strings.EqualFold(string(bytes.TrimSpace(addr)), t.MAC) {
 			if name != st.iface {
 				// Another interface's counters are no baseline.
 				st.iface, st.hasBase = name, false
 			}
-			return c, true
+			return c, nil
 		}
 	}
-	return cur, false
+	return cur, err
 }

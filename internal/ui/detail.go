@@ -420,6 +420,9 @@ func (b *detailBuilder) network(n *docker.Network) {
 			var text string
 			if r, ok := b.snap.EndpointRates[c.ID]; ok && b.snap.EndpointRatesFor == n.ID {
 				text = fmt.Sprintf("rx %s/s tx %s/s  ", table.Bytes(r.Rx), table.Bytes(r.Tx))
+				if r.Denied {
+					text = "rx ? tx ?  "
+				}
 			}
 			text += endpointText(ep)
 			var ports []table.Span

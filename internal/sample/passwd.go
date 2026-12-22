@@ -23,9 +23,10 @@ const (
 
 // userState caches the user names of one container.
 type userState struct {
-	tried bool
-	at    time.Time      // last attempt to read the file
-	names map[int]string // nil if the file is not readable
+	tried  bool
+	at     time.Time      // last attempt to read the file
+	names  map[int]string // nil if the file is not readable
+	denied bool           // not readable for lack of permission
 }
 
 // lookup returns the user names by UID of the container with init process
@@ -35,7 +36,8 @@ func (u *userState) lookup(now time.Time, procRoot string, pid int) map[int]stri
 		return u.names
 	}
 	u.tried, u.at, u.names = true, now, nil
-	if data, err := readPasswd(filepath.Join(procRoot, strconv.Itoa(pid), "root")); err == nil {
+	data, err := readPasswd(filepath.Join(procRoot, strconv.Itoa(pid), "root"))
+	if u.denied = denied(err); err == nil {
 		u.names = parsePasswd(data)
 	}
 	return u.names

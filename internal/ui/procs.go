@@ -138,7 +138,7 @@ func (s *procs) title(m *Model) string {
 		}
 		t += "   MEM " + table.Bytes(float64(s.entry.M.MemUsage))
 	}
-	t += fmt.Sprintf("   sort: %s%s", s.opts.Sort, s.arrow())
+	t += fmt.Sprintf("   sort: %s%s", s.opts.Sort, s.arrow()) + m.limited()
 	if s.opts.Tree {
 		t += "   tree"
 	}

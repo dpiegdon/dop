@@ -36,6 +36,12 @@ plain HTTP unless `DOCKER_TLS_VERIFY` (TLS, server verified) or only
 `DOCKER_CERT_PATH` (TLS, server not verified) is set. `DOCKER_CERT_PATH`,
 default `~/.docker`, holds `ca.pem`, `cert.pem` and `key.pem`.
 
+A value that cannot be read for lack of permission shows as a dim `?`, a
+sum that leaves such values out starts with `≥`, and the title says
+`limited (not root)`. Without root this concerns other users' processes:
+container network counters, process I/O, user names, and per-network
+traffic of containers on several networks.
+
 ## Usage
 
     dop                      interactive

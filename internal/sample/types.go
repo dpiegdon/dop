@@ -46,8 +46,11 @@ type Metrics struct {
 	// NetOK is false in host network mode and when the network counters
 	// cannot be read.
 	NetOK bool
-	NetRx float64 // bytes per second, all interfaces except lo
-	NetTx float64
+	// NetDenied is set when the network counters cannot be read for lack
+	// of permission.
+	NetDenied bool
+	NetRx     float64 // bytes per second, all interfaces except lo
+	NetTx     float64
 }
 
 // Host is the machine-wide usage at a sample.
@@ -81,7 +84,10 @@ type Process struct {
 
 	// IOOK is false when /proc/PID/io is not readable, as is usual without
 	// root.
-	IOOK      bool
-	ReadRate  float64 // bytes per second actually read from storage
-	WriteRate float64
+	IOOK bool
+	// IODenied and UserDenied are set when /proc/PID/io, or the
+	// container's passwd file, cannot be read for lack of permission.
+	IODenied, UserDenied bool
+	ReadRate             float64 // bytes per second actually read from storage
+	WriteRate            float64
 }

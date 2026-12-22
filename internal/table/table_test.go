@@ -293,3 +293,39 @@ func TestPublishedColumn(t *testing.T) {
 		}
 	}
 }
+
+func TestDeniedValues(t *testing.T) {
+	mk := func(name string, m sample.Metrics) Entry {
+		m.OK, m.HasRates = true, true
+		return Entry{M: m, C: &docker.Container{ID: name, Name: name, State: "running",
+			Labels: map[string]string{docker.LabelProject: "p", docker.LabelService: name}}}
+	}
+	snap := Snapshot{Entries: []Entry{
+		mk("a", sample.Metrics{NetOK: true, NetRx: 1024}),
+		mk("b", sample.Metrics{NetDenied: true}),
+	}}
+	if !snap.Denied() {
+		t.Error("the snapshot has a denied value")
+	}
+	got := map[string]string{}
+	rows := Build(snap, Options{})
+	for i := range rows {
+		cells := Format(&rows[i], time.Time{})
+		got[rows[i].Name] = cells.Net
+	}
+	for name, want := range map[string]string{"p": "≥1.0K/0", "a": "1.0K/0", "b": "?"} {
+		if got[name] != want {
+			t.Errorf("%s: net %q, want %q", name, got[name], want)
+		}
+	}
+
+	procs := Snapshot{ProcsOK: true, Procs: []sample.Process{{Pid: 1, UID: 999, HasRates: true, IODenied: true, UserDenied: true}}}
+	if !procs.Denied() || (&Snapshot{}).Denied() {
+		t.Error("Denied must follow the process flags")
+	}
+	row := BuildProcs(procs.Procs, ProcOptions{})[0]
+	cells := row.Grid()
+	if text := func(c Cell) string { return c[0].Text }; text(cells[2]) != "999?" || text(cells[7]) != "?" || text(cells[8]) != "?" {
+		t.Errorf("process cells: %v", cells)
+	}
+}

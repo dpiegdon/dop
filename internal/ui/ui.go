@@ -8,6 +8,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -358,6 +359,18 @@ func tabName(v view, current bool) string {
 		return fmt.Sprintf("[%d %s]", v+1, viewNames[v])
 	}
 	return fmt.Sprintf("%d %s", v+1, viewNames[v])
+}
+
+// limited is the title's note that values are missing for lack of
+// permission, "" if none are.
+func (m *Model) limited() string {
+	switch {
+	case !m.snap.Denied():
+		return ""
+	case os.Geteuid() != 0:
+		return "  limited (not root)"
+	}
+	return "  limited (permissions)"
 }
 
 // tabs names the top-level lists, for titles; short gives the other lists
