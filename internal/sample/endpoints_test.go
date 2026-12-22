@@ -14,8 +14,19 @@ func (f *fakeTree) address(pid int, iface, mac string) {
 	f.procFile(pid, "root/sys/class/net/"+iface+"/address", mac+"\n")
 }
 
+// wantEndpoints compares the rates in got with want; entries without rates
+// and the totals are not compared.
 func wantEndpoints(t *testing.T, step string, got, want map[string]IfRate) {
 	t.Helper()
+	got = maps.Clone(got)
+	for id, r := range got {
+		if r.NoRates && !r.Denied {
+			delete(got, id)
+			continue
+		}
+		r.RxBytes, r.TxBytes = 0, 0
+		got[id] = r
+	}
 	if !maps.Equal(got, want) {
 		t.Errorf("%s: got %v, want %v", step, got, want)
 	}
@@ -153,4 +164,29 @@ func TestEndpointMappingCache(t *testing.T) {
 	wantEndpoints(t, "replaced", rates(4000), nil)
 	f.procFile(20, "net/dev", netDev(netLine("eth0", 9000, 0), netLine("eth2", 4007, 0)))
 	wantEndpoints(t, "replaced again", rates(5000), map[string]IfRate{id1: {Rx: 7}})
+}
+
+func TestEndpointTotals(t *testing.T) {
+	f := newFakeTree(t)
+	s := f.sampler()
+	f.address(10, "eth1", mac1)
+	tg := []EndpointTarget{{ID: id1, Pid: 10, Only: true}, {ID: id2, Pid: 10, MAC: mac1}}
+	f.procFile(10, "net/dev", netDev(netLine("lo", 5, 5), netLine("eth0", 100, 200), netLine("eth1", 10, 20)))
+	got := s.EndpointRates(at(0), tg)
+	want := map[string]IfRate{
+		id1: {NoRates: true, RxBytes: 110, TxBytes: 220},
+		id2: {NoRates: true, RxBytes: 10, TxBytes: 20},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("first reading: got %v, want %v", got, want)
+	}
+	f.procFile(10, "net/dev", netDev(netLine("eth0", 100, 200), netLine("eth1", 1010, 20)))
+	got = s.EndpointRates(at(1000), tg)
+	want = map[string]IfRate{
+		id1: {Rx: 1000, RxBytes: 1110, TxBytes: 220},
+		id2: {Rx: 1000, RxBytes: 1010, TxBytes: 20},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("second reading: got %v, want %v", got, want)
+	}
 }

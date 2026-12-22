@@ -109,9 +109,13 @@ func (s *Sampler) processesIn(now time.Time, dir string) []Process {
 
 		p.HasRates = st.lastHasRates
 		p.CPUPercent = st.last.cpu
+		p.StartTime = startTime
+		p.CPUTimeOK = true
+		p.CPUTime = time.Duration(cur.ticks) * (time.Second / userHZ)
 		if p.IOOK {
 			p.ReadRate = st.last.read
 			p.WriteRate = st.last.write
+			p.ReadBytes, p.WriteBytes = cur.rbytes, cur.wbytes
 		}
 		out = append(out, p)
 	}

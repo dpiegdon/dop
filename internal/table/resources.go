@@ -23,7 +23,8 @@ type ResourceRow struct {
 	Cells []Cell
 }
 
-// NetworkCols returns the columns of the network list.
+// NetworkCols returns the columns of the network list; they are the same in
+// every mode.
 func NetworkCols() []Col {
 	return []Col{
 		{Title: "NAME", Width: 16, Flex: true},
@@ -59,10 +60,15 @@ func ImageCols() []Col {
 	}
 }
 
-// NetworkRows returns the network list grouped by compose project. filter is
-// a case-insensitive substring of name, driver or project; the members of the
-// groups in collapsed are left out.
+// NetworkRows returns the network list grouped by compose project, with
+// rates. filter is a case-insensitive substring of name, driver or project;
+// the members of the groups in collapsed are left out.
 func NetworkRows(snap Snapshot, filter string, collapsed map[string]bool) []ResourceRow {
+	return NetworkRowsFor(snap, filter, collapsed, Totals{})
+}
+
+// NetworkRowsFor is NetworkRows with the traffic shown as tot says.
+func NetworkRowsFor(snap Snapshot, filter string, collapsed map[string]bool, tot Totals) []ResourceRow {
 	attached := map[string]int{}
 	for _, e := range snap.Entries {
 		for _, ep := range e.C.Networks {
@@ -82,8 +88,11 @@ func NetworkRows(snap Snapshot, filter string, collapsed map[string]bool) []Reso
 		if n.Internal {
 			flags = "internal"
 		}
-		if r, ok := snap.IfRates[NetworkInterface(n)]; ok {
-			traffic = Bytes(r.Rx) + "/" + Bytes(r.Tx)
+		name := NetworkInterface(n)
+		if r, ok := snap.IfRates[name]; ok {
+			if rx, tx, ok := tot.Traffic(IfaceKey(name), r); ok {
+				traffic = rx + "/" + tx
+			}
 		}
 		items = append(items, resource{
 			key: "n:" + n.ID, id: n.ID, project: n.Project(), name: n.Name,

@@ -9,7 +9,8 @@ import (
 )
 
 // jsonSnapshot is the JSON form of one snapshot. Rates are absent from the
-// first reading of a container, limits when none is set.
+// first reading of a container, limits when none is set. Totals count since
+// the container started.
 type jsonSnapshot struct {
 	Time       time.Time       `json:"time"`
 	Error      string          `json:"error,omitempty"`
@@ -58,6 +59,12 @@ type jsonContainer struct {
 	NetTxRate     *float64 `json:"net_tx_bytes_per_sec,omitempty"`
 	DiskReadRate  *float64 `json:"disk_read_bytes_per_sec,omitempty"`
 	DiskWriteRate *float64 `json:"disk_write_bytes_per_sec,omitempty"`
+
+	CPUSeconds     *float64 `json:"cpu_seconds,omitempty"`
+	NetRxBytes     *uint64  `json:"net_rx_bytes,omitempty"`
+	NetTxBytes     *uint64  `json:"net_tx_bytes,omitempty"`
+	DiskReadBytes  *uint64  `json:"disk_read_bytes,omitempty"`
+	DiskWriteBytes *uint64  `json:"disk_write_bytes,omitempty"`
 }
 
 // WriteJSON prints one snapshot as a single line of JSON. opts selects and
@@ -94,6 +101,11 @@ func WriteJSON(w io.Writer, snap table.Snapshot, opts table.Options) error {
 		if m.OK {
 			jc.MemUsage, jc.Pids, jc.OOMKills = &m.MemUsage, &m.Pids, &m.OOMKills
 			jc.CPULimit, jc.MemLimit, jc.PidsLimit = m.CPULimit, m.MemLimit, m.PidsLimit
+			cpu := m.CPUTime.Seconds()
+			jc.CPUSeconds, jc.DiskReadBytes, jc.DiskWriteBytes = &cpu, &m.DiskReadBytes, &m.DiskWriteBytes
+			if m.NetOK {
+				jc.NetRxBytes, jc.NetTxBytes = &m.NetRxBytes, &m.NetTxBytes
+			}
 			if m.HasRates {
 				jc.CPUPercent, jc.Throttled = &m.CPUPercent, &m.Throttled
 				jc.DiskReadRate, jc.DiskWriteRate = &m.DiskRead, &m.DiskWrite

@@ -44,7 +44,7 @@ func (s *detail) refresh(m *Model) {
 	} else {
 		setNetworkFocus(m, "")
 	}
-	name, rows := detailLines(&m.snap, s.kind, s.id, s.showEnv)
+	name, rows := detailLines(&m.snap, m.totals, s.kind, s.id, s.showEnv)
 	if rows == nil {
 		rows = []detailLine{{key: "gone", cell: table.Text(string(s.kind) + " is gone")}}
 	} else {
@@ -122,8 +122,11 @@ func (s *detail) header(*Model) string { return "" }
 
 func (s *detail) help(*Model) string {
 	h := "? help  ↑↓ move  enter follow  I json  q back"
-	if s.kind == docker.KindContainer {
+	switch s.kind {
+	case docker.KindContainer:
 		h += "  e env"
+	case docker.KindNetwork:
+		h += "  a totals"
 	}
 	return h
 }
@@ -223,8 +226,8 @@ type detailLine struct {
 
 // detailLines describes an object of snap. It returns nil lines when there is
 // no such object.
-func detailLines(snap *table.Snapshot, kind docker.Kind, id string, showEnv bool) (name string, lines []detailLine) {
-	b := &detailBuilder{snap: snap, seen: map[string]int{}}
+func detailLines(snap *table.Snapshot, tot table.Totals, kind docker.Kind, id string, showEnv bool) (name string, lines []detailLine) {
+	b := &detailBuilder{snap: snap, totals: tot, seen: map[string]int{}}
 	switch kind {
 	case docker.KindContainer:
 		for _, e := range snap.Entries {
@@ -261,6 +264,7 @@ func detailLines(snap *table.Snapshot, kind docker.Kind, id string, showEnv bool
 // detailBuilder collects the lines of a detail screen.
 type detailBuilder struct {
 	snap    *table.Snapshot
+	totals  table.Totals
 	section string
 	start   int // number of lines when the section began
 	seen    map[string]int
@@ -406,8 +410,11 @@ func (b *detailBuilder) network(n *docker.Network) {
 	}
 	b.row("created", plain(b.when(n.Created, "unknown")))
 	ifname := table.NetworkInterface(n)
+	unit := b.totals.Mode.PerSecond()
 	if r, ok := b.snap.IfRates[ifname]; ok {
-		b.row("traffic", plain(fmt.Sprintf("rx %s/s, tx %s/s on %s", table.Bytes(r.Rx), table.Bytes(r.Tx), ifname)))
+		if rx, tx, ok := b.totals.Traffic(table.IfaceKey(ifname), r); ok {
+			b.row("traffic", plain(fmt.Sprintf("rx %s%s, tx %s%s on %s", rx, unit, tx, unit, ifname)))
+		}
 	}
 
 	b.begin("Containers")
@@ -419,7 +426,9 @@ func (b *detailBuilder) network(n *docker.Network) {
 			// Rates come first: the rest can be long and is cut at the edge.
 			var text string
 			if r, ok := b.snap.EndpointRates[c.ID]; ok && b.snap.EndpointRatesFor == n.ID {
-				text = fmt.Sprintf("rx %s/s tx %s/s  ", table.Bytes(r.Rx), table.Bytes(r.Tx))
+				if rx, tx, ok := b.totals.Traffic(table.EndpointKey(n.ID, c.ID), r); ok {
+					text = fmt.Sprintf("rx %s%s tx %s%s  ", rx, unit, tx, unit)
+				}
 				if r.Denied {
 					text = "rx ? tx ?  "
 				}

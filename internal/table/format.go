@@ -53,7 +53,14 @@ func Format(r *Row, now time.Time) Cells {
 	if !m.OK {
 		return c
 	}
-	if m.HasRates {
+	switch a := &r.Amounts; {
+	case r.Mode != Rates:
+		c.CPU = CPUTime(a.CPU)
+		c.Disk = Bytes(float64(a.DiskRead)) + "/" + Bytes(float64(a.DiskWrite))
+		if m.NetOK {
+			c.Net = Bytes(float64(a.NetRx)) + "/" + Bytes(float64(a.NetTx))
+		}
+	case m.HasRates:
 		c.CPU = fmt.Sprintf("%.0f%%", m.CPUPercent)
 		c.Disk = Bytes(m.DiskRead) + "/" + Bytes(m.DiskWrite)
 		if m.NetOK {
@@ -206,13 +213,23 @@ func (c *Cells) flags() (cpu, mem string) {
 // SparkWidth is the number of samples in a CPU history sparkline.
 const SparkWidth = 8
 
-// ContainerCols returns the columns of the container table.
-func ContainerCols() []Col {
+// cpuTimeTitle is the title of the CPU column in the totals modes.
+const cpuTimeTitle = "TIME"
+
+// ContainerCols returns the columns of the container table in Rates.
+func ContainerCols() []Col { return ContainerColsFor(Rates) }
+
+// ContainerColsFor returns the columns of the container table in mode.
+func ContainerColsFor(mode Mode) []Col {
+	cpu := "CPU%"
+	if mode != Rates {
+		cpu = cpuTimeTitle
+	}
 	return []Col{
 		{Title: "NAME", Width: 14, Flex: true},
 		{Title: "STATE", Width: 14},
 		{Title: "HEALTH", Width: 9, Prio: 1},
-		{Title: "CPU%", Width: 6, Right: true},
+		{Title: cpu, Width: 6, Right: true},
 		{Title: "CPU/LIMIT", Width: 13, Prio: 2},
 		{Title: "HISTORY", Width: SparkWidth, Prio: 7},
 		{Title: "MEM", Width: 6, Right: true},

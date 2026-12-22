@@ -103,6 +103,11 @@ func (s *Sampler) sampleContainer(now time.Time, t Target) Metrics {
 		cur.netOK, m.NetDenied = err == nil, denied(err)
 	}
 	m.NetOK = cur.netOK
+	m.CPUTime = time.Duration(cur.cpuUsec) * time.Microsecond
+	m.DiskReadBytes, m.DiskWriteBytes = cur.rbytes, cur.wbytes
+	if m.NetOK {
+		m.NetRxBytes, m.NetTxBytes = cur.rx, cur.tx
+	}
 
 	st.update(now, cur)
 	m.HasRates = st.lastHasRates

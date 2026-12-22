@@ -13,7 +13,7 @@ import (
 type resources struct {
 	kind    docker.Kind
 	allCols []table.Col
-	build   func(snap table.Snapshot, filter string, collapsed map[string]bool) []table.ResourceRow
+	build   func(snap table.Snapshot, filter string, collapsed map[string]bool, tot table.Totals) []table.ResourceRow
 	summary func(table.Snapshot) string
 	grouped bool
 
@@ -28,7 +28,7 @@ func newNetworks() screen {
 	return &resources{
 		kind:      docker.KindNetwork,
 		allCols:   table.NetworkCols(),
-		build:     table.NetworkRows,
+		build:     table.NetworkRowsFor,
 		summary:   table.NetworkSummary,
 		grouped:   true,
 		collapsed: map[string]bool{},
@@ -37,9 +37,11 @@ func newNetworks() screen {
 
 func newVolumes() screen {
 	return &resources{
-		kind:      docker.KindVolume,
-		allCols:   table.VolumeCols(),
-		build:     table.VolumeRows,
+		kind:    docker.KindVolume,
+		allCols: table.VolumeCols(),
+		build: func(snap table.Snapshot, filter string, collapsed map[string]bool, _ table.Totals) []table.ResourceRow {
+			return table.VolumeRows(snap, filter, collapsed)
+		},
 		summary:   table.VolumeSummary,
 		grouped:   true,
 		collapsed: map[string]bool{},
@@ -50,7 +52,7 @@ func newImages() screen {
 	return &resources{
 		kind:    docker.KindImage,
 		allCols: table.ImageCols(),
-		build: func(snap table.Snapshot, filter string, _ map[string]bool) []table.ResourceRow {
+		build: func(snap table.Snapshot, filter string, _ map[string]bool, _ table.Totals) []table.ResourceRow {
 			return table.ImageRows(snap, filter)
 		},
 		summary: table.ImageSummary,
@@ -58,7 +60,7 @@ func newImages() screen {
 }
 
 func (s *resources) refresh(m *Model) {
-	s.rows = s.build(m.snap, s.filter.text, s.collapsed)
+	s.rows = s.build(m.snap, s.filter.text, s.collapsed, m.totals)
 	s.cols = table.Fit(s.allCols, m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
@@ -125,18 +127,25 @@ func (s *resources) fold(r *table.ResourceRow) {
 
 func (s *resources) title(m *Model) string {
 	return m.withTabs(func(tabs string) string {
-		return fmt.Sprintf("dop  %s   %s", tabs, s.summary(m.snap))
+		t := fmt.Sprintf("dop  %s   %s", tabs, s.summary(m.snap))
+		if s.kind == docker.KindNetwork {
+			t += m.totalsNote()
+		}
+		return t
 	})
 }
 
 func (s *resources) header(*Model) string { return table.HeaderLine(s.cols) }
 
 func (s *resources) help(*Model) string {
-	fold := ""
+	fold, totals := "", ""
 	if s.grouped {
 		fold = "space fold  "
 	}
-	return s.filter.help("? help  ↑↓ move  enter inspect  " + fold + "/ filter  tab views  q quit")
+	if s.kind == docker.KindNetwork {
+		totals = "a totals  "
+	}
+	return s.filter.help("? help  ↑↓ move  enter inspect  " + fold + "/ filter  " + totals + "tab views  q quit")
 }
 
 func (s *resources) lines(m *Model, height int) []string {

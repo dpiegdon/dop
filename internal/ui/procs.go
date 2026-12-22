@@ -49,8 +49,9 @@ func (s *procs) refresh(m *Model) {
 		return
 	}
 	s.opts.Filter = s.filter.text
+	s.opts.Totals = m.totals
 	s.rows = table.BuildProcs(m.snap.Procs, s.opts)
-	s.cols = table.Fit(table.ProcCols(), m.width)
+	s.cols = table.Fit(table.ProcColsFor(m.totals.Mode), m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
 		keys[i] = s.rows[i].Key
@@ -120,11 +121,7 @@ func (s *procs) arrow() string {
 }
 
 func (s *procs) sortColumn() ([]table.Col, string, string) {
-	title := [...]string{
-		table.ProcCPU: "CPU%", table.ProcMem: "RSS", table.ProcPID: "PID",
-		table.ProcIO: "WRITE/s", table.ProcName: "COMMAND",
-	}[s.opts.Sort]
-	return s.cols, title, s.arrow()
+	return s.cols, s.opts.Sort.Title(s.opts.Totals.Mode), s.arrow()
 }
 
 func (s *procs) title(m *Model) string {
@@ -142,7 +139,7 @@ func (s *procs) title(m *Model) string {
 	if s.opts.Tree {
 		t += "   tree"
 	}
-	return t
+	return t + m.totalsNote()
 }
 
 func (s *procs) header(*Model) string {
@@ -153,7 +150,7 @@ func (s *procs) header(*Model) string {
 }
 
 func (s *procs) help(*Model) string {
-	return s.filter.help("? help  ↑↓ move  <> sort  t tree  / filter  l logs  i inspect  q back")
+	return s.filter.help("? help  ↑↓ move  <> sort  t tree  / filter  a totals  l logs  i inspect  q back")
 }
 
 func (s *procs) lines(m *Model, height int) []string {

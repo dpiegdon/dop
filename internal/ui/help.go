@@ -18,6 +18,7 @@ var helpText = []string{
 	"/\tfilter the list; enter keeps it, esc clears it",
 	"i\tdetails of the row",
 	"e\tevent pane on or off",
+	"a\trates; totals since the switch; totals since start",
 	"q\tback; quit from a top-level view",
 	"esc, backspace, ←, h\tback; in a top-level view esc hides the cursor",
 	"?\tthis help",

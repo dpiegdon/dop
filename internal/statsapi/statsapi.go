@@ -160,6 +160,13 @@ func (s *Source) metrics(now time.Time, t sample.Target, r *docker.Stats) sample
 		Pids:      r.Pids,
 		PidsLimit: r.PidsLimit,
 		NetOK:     r.NetOK,
+
+		CPUTime:        time.Duration(r.CPUUsage),
+		DiskReadBytes:  r.DiskRead,
+		DiskWriteBytes: r.DiskWrite,
+	}
+	if m.NetOK {
+		m.NetRxBytes, m.NetTxBytes = r.NetRx, r.NetTx
 	}
 	// Without a limit Docker reports the host's memory. While that is
 	// unknown, no limit is shown.

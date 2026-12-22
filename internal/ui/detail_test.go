@@ -129,7 +129,7 @@ func TestDetailGone(t *testing.T) {
 func TestDetailTextIsClean(t *testing.T) {
 	c := &docker.Container{ID: "x", Name: "a\x1bb", Command: "sh -c \"a\nb\"", Labels: map[string]string{"k": "v\x1b[2J"}, Env: []string{"E=1\r2"}}
 	snap := table.Snapshot{Entries: []table.Entry{{C: c}}}
-	_, lines := detailLines(&snap, docker.KindContainer, "x", true)
+	_, lines := detailLines(&snap, table.Totals{}, docker.KindContainer, "x", true)
 	for _, l := range lines {
 		for _, span := range l.cell {
 			if strings.ContainsAny(span.Text, "\x1b\n\r") {

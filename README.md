@@ -61,7 +61,7 @@ traffic of containers on several networks.
 | `-flat` | no grouping by compose project |
 | `-b` | batch mode: plain text to stdout, first output after one delay |
 | `-n N` | batch: stop after N updates (default: run until interrupted) |
-| `-json` | batch: one JSON document per line; containers as a flat list with their published ports, unknown values omitted |
+| `-json` | batch: one JSON document per line; containers as a flat list with their published ports and [totals](#totals), unknown values omitted |
 | `-c NAME` | batch: processes of one container, by name or ID prefix |
 | `-version` | print the version |
 | `-cgroup-root DIR`, `-proc-root DIR` | where cgroup v2 and proc are mounted (default `/sys/fs/cgroup`, `/proc`) |
@@ -78,6 +78,7 @@ Everywhere:
 | `/` | filter a list: `enter` keeps it, `esc` clears it |
 | `i` | details of the row; in the process view, of the container |
 | `e` | event pane on or off |
+| `a` | rates, totals since the switch, totals since start; see [Totals](#totals) |
 | `q` | back; quit from a top-level view |
 | `esc`, `backspace`, `←`, `h` | back |
 | `?` | all keys |
@@ -120,7 +121,7 @@ least important first.
 |---|---|
 | STATE | `up` with uptime, `exited (code)`, or the Docker state; `↻N` restart count; `●` an event in the last 5 s. Groups: running/total |
 | HEALTH | health check result; empty without a health check. Groups: the worst of their containers |
-| CPU% | 100 = one core |
+| CPU% | 100 = one core; `TIME` in the totals modes: CPU time |
 | CPU/LIMIT | usage against the CPU limit in cores; `T`: throttled in the last 10 s |
 | HISTORY | CPU% of the last 8 updates, scaled to their peak |
 | MEM | memory without inactive page cache, as `docker stats` |
@@ -153,6 +154,29 @@ empty when no limit is set.
 
 Group rows show `T` and `!` when any of their containers does.
 
+## Totals
+
+`a` cycles the usage columns of every view through three modes:
+
+1. rates (default),
+2. totals since the switch: amounts since `a` entered this mode,
+3. totals since start: the cumulative counters since the container, process
+   or interface started.
+
+The title says `totals since HH:MM:SS` or `totals since start`. Totals
+replace CPU% by `TIME`, CPU time like `12.3s`, `4m05s`, `1h23m`, `2d03h`;
+NET rx/tx and DISK r/w by bytes; in the process view READ/s and WRITE/s by
+`READ` and `WRITE`; in the network view and network details the traffic by
+bytes. Sorting follows the values shown. Since start, a container's NET and
+DISK are what `docker stats` shows as NET I/O and BLOCK I/O; host interface
+totals count since the interface was created. A container restarted after
+the switch counts from its start. Processes and network members first shown
+after the switch count from then. Processes from the `api` source have no
+totals.
+
+`-json` output always carries the totals since start: `cpu_seconds`,
+`net_rx_bytes`, `net_tx_bytes`, `disk_read_bytes`, `disk_write_bytes`.
+
 ## Processes
 
 Processes in the container's cgroup, including nested cgroups.
@@ -162,10 +186,10 @@ Processes in the container's cgroup, including nested cgroups.
 | PID, NSPID | PID on the host and inside the container |
 | USER | effective user, by the container's /etc/passwd when readable (needs root), else numeric |
 | S | process state |
-| CPU% | 100 = one core |
+| CPU% | 100 = one core; `TIME` in the totals modes: CPU time |
 | RSS | resident memory |
 | THR | threads |
-| READ/s, WRITE/s | storage I/O; empty where `/proc/PID/io` is not readable (other users' processes without root) |
+| READ/s, WRITE/s | storage I/O; `READ`, `WRITE` in the totals modes: bytes; empty where `/proc/PID/io` is not readable (other users' processes without root) |
 | COMMAND | command line; `[name]` for kernel threads and zombies |
 
 Sort columns: `cpu` (default), `mem`, `pid`, `io`, `name`.
@@ -177,7 +201,7 @@ Networks and volumes are grouped by compose project.
 | View | Column | Content |
 |---|---|---|
 | networks | CTRS | attached containers |
-| networks | TRAFFIC rx/tx | bytes/s on the host bridge interface (`br-<id>`, `docker0` or a configured name); bridge networks only |
+| networks | TRAFFIC rx/tx | bytes/s, or bytes in the totals modes, on the host bridge interface (`br-<id>`, `docker0` or a configured name); bridge networks only |
 | volumes | SIZE | computed by the daemon when the view is opened, at most once a minute; `…` until known |
 | volumes | USED BY, STATUS | containers mounting it; `unused` |
 | images | CTRS | containers running this image |

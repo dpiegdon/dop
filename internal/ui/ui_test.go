@@ -293,3 +293,79 @@ func TestLimitedNote(t *testing.T) {
 	m = send(m, s)
 	wantView(t, m, "limited (not root)", "?")
 }
+
+// totalsSnapshot is procSnapshot taken secs seconds later, with counters that
+// grow by one second of CPU time and 1 KiB of traffic and I/O per second.
+func totalsSnapshot(secs int) SnapshotMsg {
+	s := procSnapshot(30, 10)
+	s.Time = s.Time.Add(time.Duration(secs) * time.Second)
+	n := uint64(100+secs) << 10
+	for i := range s.Entries {
+		m := &s.Entries[i].M
+		m.CPUTime = time.Duration(100+secs) * time.Second
+		m.NetOK, m.NetRxBytes, m.NetTxBytes, m.DiskReadBytes, m.DiskWriteBytes = true, n, n, n, n
+	}
+	for i := range s.Procs {
+		p := &s.Procs[i]
+		p.StartTime, p.CPUTimeOK, p.CPUTime = 1, true, time.Duration(100+secs)*time.Second
+		p.IOOK, p.ReadBytes, p.WriteBytes = true, n, n
+	}
+	s.Networks = []*docker.Network{{ID: "f0f0f0f0f0f0aaaa", Name: "front", Driver: "bridge"}}
+	s.IfRates = map[string]sample.IfRate{"br-f0f0f0f0f0f0": {Rx: 1, Tx: 2, RxBytes: n, TxBytes: n}}
+	return s
+}
+
+func TestTotalsKey(t *testing.T) {
+	m := send(New(table.Options{Flat: true}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, totalsSnapshot(0))
+	wantView(t, m, "CPU%", "60%")
+	rejectView(t, m, "totals since", "TIME")
+
+	switched := totalsSnapshot(0).Time.Local().Format("15:04:05")
+	m = send(m, key("a"), totalsSnapshot(5))
+	if m.totals.Mode != table.SinceSwitch {
+		t.Fatalf("mode %v after a", m.totals.Mode)
+	}
+	wantView(t, m, "totals since "+switched, "TIME", " 5.0s ", "5.0K/5.0K")
+	rejectView(t, m, "CPU%")
+
+	m = send(m, key("a"))
+	wantView(t, m, "totals since start", "TIME", "1m45s", "105K/105K")
+
+	m = send(m, key("a"))
+	wantView(t, m, "CPU%", "60%")
+	rejectView(t, m, "totals since", "TIME")
+
+	// Entering the mode again takes a new baseline.
+	m = send(m, key("a"))
+	wantView(t, m, "totals since "+totalsSnapshot(5).Time.Local().Format("15:04:05"), " 0.0s ", "0/0")
+	m = send(m, totalsSnapshot(7))
+	wantView(t, m, " 2.0s ", "2.0K/2.0K")
+
+	// Not while typing a filter.
+	m = send(m, key("/"), key("a"))
+	if m.totals.Mode != table.SinceSwitch || cs(m).filter.text != "a" {
+		t.Errorf("a while filtering: mode %v, filter %q", m.totals.Mode, cs(m).filter.text)
+	}
+}
+
+func TestTotalsKeyOnOtherScreens(t *testing.T) {
+	m := send(New(table.Options{Flat: true}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, totalsSnapshot(0))
+	m = send(m, key("down"), key("down"), key("down"), key("enter"), totalsSnapshot(0))
+	if _, ok := m.top().(*procs); !ok {
+		t.Fatalf("top is %T", m.top())
+	}
+	m = send(m, key("a"), key("a"))
+	wantView(t, m, "totals since start", "TIME", "READ", "WRITE", "1m40s", "100K")
+	rejectView(t, m, "CPU%", "READ/s")
+	if cs(m).cols[3].Title != "TIME" {
+		t.Errorf("container table below has %q", cs(m).cols[3].Title)
+	}
+	m = send(m, key("a"), key("2"))
+	wantView(t, m, "TRAFFIC rx/tx", "1/2")
+	m = send(m, key("a"), key("a"))
+	wantView(t, m, "totals since start", "100K/100K")
+	m.push(newDetail(docker.KindNetwork, "f0f0f0f0f0f0aaaa"))
+	wantView(t, m, "rx 100K, tx 100K on br-f0f0f0f0f0f0")
+	m = send(m, key("a"))
+	wantView(t, m, "rx 1/s, tx 2/s on br-f0f0f0f0f0f0")
+}

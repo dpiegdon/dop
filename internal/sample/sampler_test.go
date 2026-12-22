@@ -269,6 +269,12 @@ func TestFirstSampleAndRates(t *testing.T) {
 		Pids:      5,
 		PidsLimit: 100,
 		NetOK:     true,
+
+		CPUTime:        time.Second,
+		DiskReadBytes:  1000,
+		DiskWriteBytes: 2000,
+		NetRxBytes:     100,
+		NetTxBytes:     200,
 	}
 	if m != want {
 		t.Fatalf("first sample\n got %+v\nwant %+v", m, want)
@@ -645,4 +651,36 @@ func TestParseUint(t *testing.T) {
 			t.Errorf("parseUint(%q) = %d, %v; want %d, %v", tc.in, got, ok, tc.want, tc.ok)
 		}
 	}
+}
+
+func TestTotals(t *testing.T) {
+	f := newFakeTree(t)
+	rel := "docker/" + id1
+	f.basic(rel)
+	f.counters(rel, 2_500_000, 0, 300, 400)
+	f.procFile(9, "net/dev", netDev(netLine("lo", 7, 7), netLine("eth0", 100, 200), netLine("eth1", 1, 2)))
+	s := f.sampler()
+	tg := Target{ID: id1, Pid: 9}
+	check := func(step string, m Metrics, cpu time.Duration, read, write, rx, tx uint64) {
+		t.Helper()
+		if m.CPUTime != cpu || m.DiskReadBytes != read || m.DiskWriteBytes != write || m.NetRxBytes != rx || m.NetTxBytes != tx {
+			t.Errorf("%s: got %v %d %d %d %d, want %v %d %d %d %d", step,
+				m.CPUTime, m.DiskReadBytes, m.DiskWriteBytes, m.NetRxBytes, m.NetTxBytes, cpu, read, write, rx, tx)
+		}
+	}
+	m := sampleOne(t, s, t0, tg)
+	if m.HasRates {
+		t.Error("first sample has rates")
+	}
+	check("first sample", m, 2500*time.Millisecond, 300, 400, 101, 202)
+
+	// Totals follow the counters, also within minInterval and after a reset.
+	f.counters(rel, 3_000_000, 0, 500, 600)
+	check("quick", sampleOne(t, s, at(50), tg), 3*time.Second, 500, 600, 101, 202)
+	f.counters(rel, 1000, 0, 1, 2)
+	f.procFile(9, "net/dev", netDev(netLine("eth0", 3, 4)))
+	check("reset", sampleOne(t, s, at(1000), tg), time.Millisecond, 1, 2, 3, 4)
+
+	m = sampleOne(t, s, at(2000), Target{ID: id1, Pid: 9, HostNet: true})
+	check("host network", m, time.Millisecond, 1, 2, 0, 0)
 }

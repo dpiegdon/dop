@@ -65,6 +65,14 @@ func (k SortKey) String() string {
 	return [...]string{"name", "cpu", "mem", "net", "disk", "pids"}[k]
 }
 
+// Title returns the title of the column k sorts by, in mode.
+func (k SortKey) Title(mode Mode) string {
+	if k == SortCPU && mode != Rates {
+		return cpuTimeTitle
+	}
+	return [...]string{"NAME", "CPU%", "MEM", "NET rx/tx", "DISK r/w", "PIDS"}[k]
+}
+
 // Next returns the key after k, wrapping around.
 func (k SortKey) Next() SortKey { return (k + 1) % numSortKeys }
 
@@ -91,6 +99,9 @@ type Options struct {
 	RunningOnly bool            // hide containers that are not running
 	Filter      string          // case-insensitive substring of name, project or image
 	Collapsed   map[string]bool // group keys whose containers are hidden
+	// Totals selects rates or totals for CPU, NET and DISK, shown and
+	// sorted by.
+	Totals Totals
 }
 
 // RowKind distinguishes group rows from container rows.
@@ -121,6 +132,10 @@ type Row struct {
 
 	Container *docker.Container // nil for group rows
 	Metrics   sample.Metrics    // summed for group rows; limits are zero there
+	// Mode is what the CPU, NET and DISK cells show; Amounts are their
+	// values in a totals mode, summed for group rows.
+	Mode    Mode
+	Amounts Amounts
 
 	// Group rows only.
 	Running, Total int
@@ -149,10 +164,11 @@ func (n *node) count(c *docker.Container) {
 	n.row.Health = worseHealth(n.row.Health, c.Health)
 }
 
-func (n *node) include(e *Entry) {
+func (n *node) include(e *Entry, a Amounts) {
 	n.row.Members = append(n.row.Members, e.C.ID)
 	n.row.Published += e.C.Published()
 	add(&n.row.Metrics, e.M)
+	n.row.Amounts.add(a)
 }
 
 // ServiceKey returns the group key of a service with several replicas.
@@ -160,8 +176,9 @@ func ServiceKey(project, service string) string { return project + "\x00" + serv
 
 // Build returns the rows to display for snap under opts.
 func Build(snap Snapshot, opts Options) []Row {
+	mode := opts.Totals.Mode
 	order := func(a, b *Row) int {
-		c := compareRows(a, b, opts.Sort)
+		c := compareRows(a, b, opts.Sort, mode)
 		if opts.Reverse {
 			c = -c
 		}
@@ -178,7 +195,7 @@ func Build(snap Snapshot, opts Options) []Row {
 		key := cmp.Or(c.Project(), StandaloneKey)
 		p := projects[key]
 		if p == nil {
-			p = &node{row: Row{Kind: RowGroup, Key: "g:" + key, Group: key, Name: GroupName(key)}}
+			p = &node{row: Row{Kind: RowGroup, Key: "g:" + key, Group: key, Name: GroupName(key), Mode: mode}}
 			projects[key] = p
 			groups = append(groups, p)
 		}
@@ -189,7 +206,7 @@ func Build(snap Snapshot, opts Options) []Row {
 			skey := ServiceKey(c.Project(), c.Service())
 			svc = services[skey]
 			if svc == nil {
-				svc = &node{row: Row{Kind: RowGroup, Key: "g:" + skey, Group: skey, Name: c.Service(), Depth: 1}}
+				svc = &node{row: Row{Kind: RowGroup, Key: "g:" + skey, Group: skey, Name: c.Service(), Depth: 1, Mode: mode}}
 				services[skey] = svc
 				p.children = append(p.children, svc)
 			}
@@ -205,18 +222,25 @@ func Build(snap Snapshot, opts Options) []Row {
 		if !contains(opts.Filter, c.Name, c.Project(), c.Image) {
 			continue
 		}
-		leaf := &node{row: Row{Kind: RowContainer, Key: "c:" + c.ID, Group: key, Name: c.Name, Container: c, Metrics: e.M, Published: c.Published()}}
+		var amounts Amounts
+		if mode != Rates {
+			amounts = opts.Totals.Container(c.ID, &e.M)
+		}
+		leaf := &node{row: Row{
+			Kind: RowContainer, Key: "c:" + c.ID, Group: key, Name: c.Name, Container: c, Metrics: e.M,
+			Published: c.Published(), Mode: mode, Amounts: amounts,
+		}}
 		if opts.Flat {
 			flat = append(flat, leaf.row)
 			continue
 		}
-		p.include(e)
+		p.include(e, amounts)
 		if svc == nil {
 			leaf.row.Depth = 1
 			p.children = append(p.children, leaf)
 			continue
 		}
-		svc.include(e)
+		svc.include(e, amounts)
 		svc.children = append(svc.children, leaf)
 	}
 	if opts.Flat {
@@ -325,9 +349,21 @@ func add(sum *sample.Metrics, m sample.Metrics) {
 	}
 }
 
-// compareRows orders a before b (negative) in the natural direction of key.
-func compareRows(a, b *Row, key SortKey) int {
+// compareRows orders a before b (negative) in the natural direction of key,
+// by the values shown in mode.
+func compareRows(a, b *Row, key SortKey, mode Mode) int {
 	x, y := &a.Metrics, &b.Metrics
+	if mode != Rates {
+		p, q := &a.Amounts, &b.Amounts
+		switch key {
+		case SortCPU:
+			return cmp.Compare(q.CPU, p.CPU)
+		case SortNet:
+			return cmp.Compare(q.NetRx+q.NetTx, p.NetRx+p.NetTx)
+		case SortDisk:
+			return cmp.Compare(q.DiskRead+q.DiskWrite, p.DiskRead+p.DiskWrite)
+		}
+	}
 	switch key {
 	case SortName:
 		return cmp.Compare(a.Name, b.Name)

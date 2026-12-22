@@ -2,6 +2,8 @@
 // tree and /proc, and turns counters into rates between successive samples.
 package sample
 
+import "time"
+
 // Config says where the kernel interfaces are mounted.
 type Config struct {
 	CgroupRoot string // default /sys/fs/cgroup
@@ -51,6 +53,12 @@ type Metrics struct {
 	NetDenied bool
 	NetRx     float64 // bytes per second, all interfaces except lo
 	NetTx     float64
+
+	// Totals since the container started, from the first sample on. The
+	// network totals are valid with NetOK.
+	CPUTime                       time.Duration
+	DiskReadBytes, DiskWriteBytes uint64
+	NetRxBytes, NetTxBytes        uint64
 }
 
 // Host is the machine-wide usage at a sample.
@@ -70,6 +78,9 @@ type Process struct {
 	// User is UID's name in the container's /etc/passwd, "" if unknown.
 	User  string
 	State byte // R, S, D, Z, T, ... from /proc/PID/stat
+	// StartTime tells a recycled PID from the original process; 0 if
+	// unknown.
+	StartTime uint64
 	// Comm is the kernel's short command name; Cmdline the full command
 	// line with arguments joined by spaces, empty for kernel threads and
 	// zombies.
@@ -90,4 +101,11 @@ type Process struct {
 	IODenied, UserDenied bool
 	ReadRate             float64 // bytes per second actually read from storage
 	WriteRate            float64
+
+	// Totals since the process started, from the first sight on.
+	// CPUTimeOK says whether CPUTime is known; the byte totals are valid
+	// with IOOK.
+	CPUTimeOK             bool
+	CPUTime               time.Duration
+	ReadBytes, WriteBytes uint64
 }

@@ -103,6 +103,7 @@ func TestProcessFields(t *testing.T) {
 		Pid: 100, NSPid: 1, PPid: 77, UID: 1001, State: 'S',
 		Comm: "nginx", Cmdline: "nginx -g daemon off;",
 		Threads: 3, RSS: 25 * uint64(os.Getpagesize()), IOOK: true,
+		StartTime: 1000, CPUTimeOK: true, CPUTime: 110 * time.Millisecond, ReadBytes: 10, WriteBytes: 20,
 	}
 	if got != want {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -425,5 +426,28 @@ func TestProcessesReal(t *testing.T) {
 	}
 	if p = find(now.Add(time.Second)); !p.HasRates {
 		t.Error("no rates on the second call")
+	}
+}
+
+func TestProcessTotals(t *testing.T) {
+	f := newFakeTree(t)
+	s := f.sampler()
+	f.pids(procsRel, 100, 101)
+	f.stat(100, fakeProc{utime: 1000, stime: 234, start: 9})
+	f.io(100, 1000, 5000)
+	f.stat(101, fakeProc{utime: 1, start: 10})
+	ps := listProcs(t, s, t0, procsTarget)
+	p, q := ps[0], ps[1]
+	if p.HasRates || !p.CPUTimeOK || p.CPUTime != 12340*time.Millisecond || p.ReadBytes != 1000 || p.WriteBytes != 5000 || p.StartTime != 9 {
+		t.Errorf("first sight: %+v", p)
+	}
+	// Without /proc/PID/io the byte totals are not valid.
+	if !q.CPUTimeOK || q.CPUTime != 10*time.Millisecond || q.IOOK || q.ReadBytes != 0 || q.WriteBytes != 0 {
+		t.Errorf("no io: %+v", q)
+	}
+	f.stat(100, fakeProc{utime: 1100, stime: 234, start: 9})
+	f.io(100, 1500, 5000)
+	if p := listProcs(t, s, at(1000), procsTarget)[0]; p.CPUTime != 13340*time.Millisecond || p.ReadBytes != 1500 {
+		t.Errorf("second sight: %+v", p)
 	}
 }

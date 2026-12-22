@@ -27,14 +27,13 @@ type endpointState struct {
 	baseTime time.Time
 	base     [2]uint64 // rx, tx
 
-	hasRate bool
-	rate    IfRate
+	rate IfRate
 }
 
 // EndpointRates returns the traffic of each target on its network, by
-// container ID. A target is absent until it has been read twice, when a
-// counter went backwards, and when its interface cannot be determined.
-// State for containers not in targets is discarded.
+// container ID. A target has rates once it has been read twice and is absent
+// when its interface cannot be determined. State for containers not in
+// targets is discarded.
 func (s *Sampler) EndpointRates(now time.Time, targets []EndpointTarget) map[string]IfRate {
 	states := make(map[string]*endpointState, len(targets))
 	rates := make(map[string]IfRate, len(targets))
@@ -54,7 +53,7 @@ func (s *Sampler) EndpointRates(now time.Time, targets []EndpointTarget) map[str
 			st.update(now, cur)
 		}
 		states[t.ID] = st
-		if st.hasRate {
+		if st.hasBase {
 			rates[t.ID] = st.rate
 		}
 	}
@@ -66,10 +65,10 @@ func (s *Sampler) EndpointRates(now time.Time, targets []EndpointTarget) map[str
 // baseline.
 func (st *endpointState) update(now time.Time, cur [2]uint64) {
 	b := st.base
-	st.hasRate = st.hasBase && cur[0] >= b[0] && cur[1] >= b[1]
-	if st.hasRate {
+	st.rate = IfRate{NoRates: true, RxBytes: cur[0], TxBytes: cur[1]}
+	if st.hasBase && cur[0] >= b[0] && cur[1] >= b[1] {
 		secs := now.Sub(st.baseTime).Seconds()
-		st.rate = IfRate{Rx: float64(cur[0]-b[0]) / secs, Tx: float64(cur[1]-b[1]) / secs}
+		st.rate.Rx, st.rate.Tx, st.rate.NoRates = float64(cur[0]-b[0])/secs, float64(cur[1]-b[1])/secs, false
 	}
 	st.hasBase, st.baseTime, st.base = true, now, cur
 }

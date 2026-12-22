@@ -92,6 +92,7 @@ func TestRates(t *testing.T) {
 	want := sample.Metrics{
 		OK: true, CPULimit: 1.5, MemUsage: 2000, MemLimit: 1 << 30,
 		Pids: 7, PidsLimit: 50, NetOK: true,
+		CPUTime: time.Second, DiskReadBytes: 1000, DiskWriteBytes: 2000, NetRxBytes: 100, NetTxBytes: 200,
 	}
 	if m["a"] != want {
 		t.Errorf("first sample:\ngot  %+v\nwant %+v", m["a"], want)
@@ -108,6 +109,9 @@ func TestRates(t *testing.T) {
 	want.Throttled = 4
 	want.DiskRead, want.DiskWrite = 2000, 500
 	want.NetRx, want.NetTx = 500, 200
+	want.CPUTime = 4 * time.Second
+	want.DiskReadBytes, want.DiskWriteBytes = 5000, 3000
+	want.NetRxBytes, want.NetTxBytes = 1100, 600
 	if m["a"] != want {
 		t.Errorf("second sample:\ngot  %+v\nwant %+v", m["a"], want)
 	}
@@ -356,5 +360,23 @@ func TestProcessesColumns(t *testing.T) {
 	}
 	if _, ok := s.Processes(t0, sample.Target{ID: "unknown"}); ok {
 		t.Error("unknown container: want not ok")
+	}
+}
+
+func TestTotals(t *testing.T) {
+	d, s := startFake(t)
+	m := sampleOne(d, s, t0, reading{read: t0, cpu: 2500e6, diskRead: 10, diskWrite: 20, rx: 30, tx: 40})
+	if m.HasRates || m.CPUTime != 2500*time.Millisecond || m.DiskReadBytes != 10 || m.DiskWriteBytes != 20 || m.NetRxBytes != 30 || m.NetTxBytes != 40 {
+		t.Errorf("first sample: %+v", m)
+	}
+	d.SetStats("h", reading{read: t0, cpu: 1e9, rx: 30, tx: 40}.doc())
+	_, ms := s.Sample(t0, []sample.Target{{ID: "h", HostNet: true}})
+	if m := ms["h"]; m.CPUTime != time.Second || m.NetRxBytes != 0 || m.NetTxBytes != 0 {
+		t.Errorf("host network: %+v", m)
+	}
+	// Processes from docker top have no totals.
+	d.SetTop("a", []string{"PID", "PPID", "UID", "STAT", "NLWP", "RSS", "COMMAND"}, [][]string{{"1", "0", "0", "S", "1", "1", "x"}})
+	if ps, _ := s.Processes(t0, sample.Target{ID: "a"}); len(ps) != 1 || ps[0].CPUTimeOK || ps[0].IOOK {
+		t.Errorf("processes: %+v", ps)
 	}
 }

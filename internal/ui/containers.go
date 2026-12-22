@@ -46,8 +46,9 @@ func newContainers(opts table.Options) screen {
 func (s *containers) refresh(m *Model) {
 	s.record(m)
 	s.opts.Filter = s.filter.text
+	s.opts.Totals = m.totals
 	s.rows = table.Build(s.marked(m.snap), s.opts)
-	s.cols = table.Fit(table.ContainerCols(), m.width)
+	s.cols = table.Fit(table.ContainerColsFor(m.totals.Mode), m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
 		keys[i] = s.rows[i].Key
@@ -209,11 +210,7 @@ func (s *containers) arrow() string {
 }
 
 func (s *containers) sortColumn() ([]table.Col, string, string) {
-	title := [...]string{
-		table.SortName: "NAME", table.SortCPU: "CPU%", table.SortMem: "MEM",
-		table.SortNet: "NET rx/tx", table.SortDisk: "DISK r/w", table.SortPids: "PIDS",
-	}[s.opts.Sort]
-	return s.cols, title, s.arrow()
+	return s.cols, s.opts.Sort.Title(s.opts.Totals.Mode), s.arrow()
 }
 
 func (s *containers) title(m *Model) string {
@@ -226,6 +223,7 @@ func (s *containers) title(m *Model) string {
 		if s.opts.RunningOnly {
 			t += "  running only"
 		}
+		t += m.totalsNote()
 		return t
 	})
 }
@@ -233,7 +231,7 @@ func (s *containers) title(m *Model) string {
 func (s *containers) header(*Model) string { return table.HeaderLine(s.cols) }
 
 func (s *containers) help(*Model) string {
-	return s.filter.help("? help  ↑↓ move  enter processes  l logs  i inspect  space fold  <> sort  / filter  e events  q quit")
+	return s.filter.help("? help  enter procs  l logs  i inspect  space fold  <> sort  / filter  a totals  e events  q quit")
 }
 
 func (s *containers) lines(m *Model, height int) []string {

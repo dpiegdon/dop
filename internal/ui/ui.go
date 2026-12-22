@@ -142,6 +142,9 @@ type Model struct {
 	showEvents bool
 	recentIDs  map[string]bool // containers with a recent event
 
+	// totals selects rates or totals in every view.
+	totals table.Totals
+
 	pending []tea.Cmd // issued during the current Update
 }
 
@@ -223,6 +226,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case SnapshotMsg:
 		m.snap = table.Snapshot(msg)
 		m.observe()
+		if m.totals.Mode == table.SinceSwitch {
+			m.totals.Base.Observe(&m.snap)
+		}
 		// The container table records history from every snapshot.
 		if c := m.bases[viewContainers]; c != m.top() {
 			c.refresh(m)
@@ -275,12 +281,37 @@ func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
 	case "e":
 		m.showEvents = !m.showEvents
 		m.top().refresh(m)
+	case "a":
+		m.cycleTotals()
 	case "?":
 		if _, open := top.(*help); !open {
 			m.push(&help{})
 		}
 	}
 	return nil
+}
+
+// cycleTotals switches to the next of rates and the totals modes; entering
+// SinceSwitch takes a new baseline.
+func (m *Model) cycleTotals() {
+	m.totals.Mode = m.totals.Mode.Next()
+	m.totals.Base = nil
+	if m.totals.Mode == table.SinceSwitch {
+		m.totals.Base = table.NewBaseline()
+		m.totals.Base.Observe(&m.snap)
+	}
+	if c := m.bases[viewContainers]; c != m.top() {
+		c.refresh(m)
+	}
+	m.top().refresh(m)
+}
+
+// totalsNote is the title's note of a totals mode, "" in rates.
+func (m *Model) totalsNote() string {
+	if n := m.totals.Note(); n != "" {
+		return "  " + n
+	}
+	return ""
 }
 
 // eventLines is the height of the event pane including its header.

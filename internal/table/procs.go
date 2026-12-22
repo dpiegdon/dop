@@ -26,6 +26,17 @@ func (k ProcSort) String() string {
 	return [...]string{"cpu", "mem", "pid", "io", "name"}[k]
 }
 
+// Title returns the title of the column k sorts by, in mode.
+func (k ProcSort) Title(mode Mode) string {
+	switch {
+	case mode != Rates && k == ProcCPU:
+		return cpuTimeTitle
+	case mode != Rates && k == ProcIO:
+		return "WRITE"
+	}
+	return [...]string{"CPU%", "RSS", "PID", "WRITE/s", "COMMAND"}[k]
+}
+
 // Next returns the key after k, wrapping around.
 func (k ProcSort) Next() ProcSort { return (k + 1) % numProcSorts }
 
@@ -42,6 +53,8 @@ type ProcOptions struct {
 	// Filter is a case-insensitive substring of the command, or a PID. In
 	// a tree, the ancestors of matching processes are shown as well.
 	Filter string
+	// Totals selects rates or totals for CPU and I/O, shown and sorted by.
+	Totals Totals
 }
 
 // ProcRow is one line of the process table.
@@ -49,31 +62,44 @@ type ProcRow struct {
 	P      *sample.Process
 	Key    string // identifies the row across snapshots: "p:<pid>"
 	Prefix string // tree drawing in front of the command
+	// Mode is what the CPU and I/O cells show; Amounts are their values
+	// in a totals mode.
+	Mode    Mode
+	Amounts Amounts
 }
 
 // BuildProcs returns the rows to display for procs under opts. The rows
 // point into procs.
 func BuildProcs(procs []sample.Process, opts ProcOptions) []ProcRow {
 	sorted := make([]*sample.Process, len(procs))
+	amounts := make(map[*sample.Process]Amounts, len(procs))
 	for i := range procs {
 		sorted[i] = &procs[i]
+		if opts.Totals.Mode != Rates {
+			amounts[sorted[i]] = opts.Totals.Process(sorted[i])
+		}
 	}
 	slices.SortStableFunc(sorted, func(a, b *sample.Process) int {
-		c := compareProcs(a, b, opts.Sort)
+		c := compareProcs(a, b, opts.Sort, opts.Totals.Mode, amounts)
 		if opts.Reverse {
 			c = -c
 		}
 		return cmp.Or(c, cmp.Compare(a.Pid, b.Pid))
 	})
 
-	if opts.Tree {
-		return procTree(sorted, opts.Filter)
-	}
 	var rows []ProcRow
-	for _, p := range sorted {
-		if matchesProc(p, opts.Filter) {
-			rows = append(rows, procRow(p, ""))
+	if opts.Tree {
+		rows = procTree(sorted, opts.Filter)
+	} else {
+		for _, p := range sorted {
+			if matchesProc(p, opts.Filter) {
+				rows = append(rows, procRow(p, ""))
+			}
 		}
+	}
+	for i := range rows {
+		rows[i].Mode = opts.Totals.Mode
+		rows[i].Amounts = amounts[rows[i].P]
 	}
 	return rows
 }
@@ -152,8 +178,18 @@ func matchesProc(p *sample.Process, filter string) bool {
 	return contains(filter, procCommand(p)) || strconv.Itoa(p.Pid) == filter
 }
 
-// compareProcs orders a before b (negative) in the natural direction of key.
-func compareProcs(a, b *sample.Process, key ProcSort) int {
+// compareProcs orders a before b (negative) in the natural direction of key,
+// by the values shown in mode.
+func compareProcs(a, b *sample.Process, key ProcSort, mode Mode, amounts map[*sample.Process]Amounts) int {
+	if mode != Rates {
+		x, y := amounts[a], amounts[b]
+		switch key {
+		case ProcCPU:
+			return cmp.Compare(y.CPU, x.CPU)
+		case ProcIO:
+			return cmp.Compare(y.DiskRead+y.DiskWrite, x.DiskRead+x.DiskWrite)
+		}
+	}
 	switch key {
 	case ProcCPU:
 		return cmp.Compare(b.CPUPercent, a.CPUPercent)
@@ -169,18 +205,25 @@ func compareProcs(a, b *sample.Process, key ProcSort) int {
 	return 0
 }
 
-// ProcCols returns the columns of the process table.
-func ProcCols() []Col {
+// ProcCols returns the columns of the process table in Rates.
+func ProcCols() []Col { return ProcColsFor(Rates) }
+
+// ProcColsFor returns the columns of the process table in mode.
+func ProcColsFor(mode Mode) []Col {
+	cpu, read, write := "CPU%", "READ/s", "WRITE/s"
+	if mode != Rates {
+		cpu, read, write = cpuTimeTitle, "READ", "WRITE"
+	}
 	return []Col{
 		{Title: "PID", Width: 7, Right: true},
 		{Title: "NSPID", Width: 6, Right: true, Prio: 4},
 		{Title: "USER", Width: 8, Prio: 3},
 		{Title: "S", Width: 1},
-		{Title: "CPU%", Width: 6, Right: true},
+		{Title: cpu, Width: 6, Right: true},
 		{Title: "RSS", Width: 6, Right: true},
 		{Title: "THR", Width: 4, Right: true, Prio: 5},
-		{Title: "READ/s", Width: 7, Right: true, Prio: 6},
-		{Title: "WRITE/s", Width: 7, Right: true, Prio: 6},
+		{Title: read, Width: 7, Right: true, Prio: 6},
+		{Title: write, Width: 7, Right: true, Prio: 6},
 		{Title: "COMMAND", Width: 19, Flex: true},
 	}
 }
@@ -202,7 +245,15 @@ func (r *ProcRow) Grid() []Cell {
 	if p.IODenied {
 		read, write = Unknown, Unknown
 	}
-	if p.HasRates {
+	switch a := &r.Amounts; {
+	case r.Mode != Rates:
+		if a.CPUOK {
+			cpu = CPUTime(a.CPU)
+		}
+		if a.IOOK {
+			read, write = Bytes(float64(a.DiskRead)), Bytes(float64(a.DiskWrite))
+		}
+	case p.HasRates:
 		cpu = fmt.Sprintf("%.0f%%", p.CPUPercent)
 		if p.IOOK {
 			read, write = Bytes(p.ReadRate), Bytes(p.WriteRate)
