@@ -100,10 +100,10 @@ func (s *Sampler) readEndpoint(st *endpointState) (cur [2]uint64, err error) {
 	}
 	// Through the container's root, since its sysfs mount shows its own
 	// network namespace.
-	sys := filepath.Join(dir, "root", "sys", "class", "net")
+	root := filepath.Join(dir, "root")
 	err = fs.ErrNotExist
 	for name, c := range ifaces {
-		addr, rerr := s.r.read(filepath.Join(sys, name, "address"))
+		addr, rerr := readContained(root, "sys/class/net/"+name+"/address", maxAddress)
 		if denied(rerr) {
 			err = rerr
 		}

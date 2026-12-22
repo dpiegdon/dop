@@ -2,13 +2,9 @@ package sample
 
 import (
 	"bytes"
-	"errors"
-	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -36,33 +32,11 @@ func (u *userState) lookup(now time.Time, procRoot string, pid int) map[int]stri
 		return u.names
 	}
 	u.tried, u.at, u.names = true, now, nil
-	data, err := readPasswd(filepath.Join(procRoot, strconv.Itoa(pid), "root"))
+	data, err := readContained(filepath.Join(procRoot, strconv.Itoa(pid), "root"), "etc/passwd", maxPasswd)
 	if u.denied = denied(err); err == nil {
 		u.names = parsePasswd(data)
 	}
 	return u.names
-}
-
-// readPasswd reads etc/passwd below a container's root directory. The
-// container controls that path: os.Root keeps symlinks from leading to host
-// files, and O_NONBLOCK keeps a FIFO from blocking the open.
-func readPasswd(dir string) ([]byte, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	f, err := root.OpenFile("etc/passwd", os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil {
-		return nil, err
-	} else if !fi.Mode().IsRegular() {
-		return nil, errors.New("passwd: not a regular file")
-	}
-	return io.ReadAll(io.LimitReader(f, maxPasswd))
 }
 
 // parsePasswd returns the user names by UID; the first entry for a UID wins.

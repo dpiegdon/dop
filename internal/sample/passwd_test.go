@@ -29,9 +29,10 @@ func TestParsePasswd(t *testing.T) {
 	}
 }
 
-func TestReadPasswd(t *testing.T) {
+func TestReadContained(t *testing.T) {
 	f := newFakeTree(t)
 	dir := t.TempDir()
+	readPasswd := func(dir string) ([]byte, error) { return readContained(dir, "etc/passwd", maxPasswd) }
 	path := filepath.Join(dir, "etc/passwd")
 	fails := func(what string) {
 		t.Helper()
@@ -59,10 +60,39 @@ func TestReadPasswd(t *testing.T) {
 	}
 	fails("symlink out of the container")
 
+	if err := os.Symlink("../../../../../../etc/passwd", path); err != nil {
+		t.Fatal(err)
+	}
+	fails("relative symlink out of the container")
+
 	if err := syscall.Mkfifo(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	fails("FIFO")
+
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fails("directory")
+
+	// Symlinks inside the container are followed as the container sees them.
+	f.write(filepath.Join(dir, "etc/static/passwd"), "app:x:7:7\n")
+	if err := os.Symlink("/etc/alias", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("static/passwd", filepath.Join(dir, "etc/alias")); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := readPasswd(dir); err != nil || string(data) != "app:x:7:7\n" {
+		t.Errorf("symlinks inside: %q, %v", data, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("passwd", path); err != nil {
+		t.Fatal(err)
+	}
+	fails("symlink loop")
 }
 
 func TestProcessUser(t *testing.T) {
