@@ -10,13 +10,6 @@ import (
 // recentWindow is how long a container row stays marked after an event.
 const recentWindow = 5 * time.Second
 
-// quietActions are container events left out because they say nothing about
-// the container's state.
-var quietActions = map[string]bool{
-	"top": true, "resize": true, "attach": true, "detach": true, "export": true,
-	"commit": true, "copy": true, "archive-path": true, "extract-to-dir": true,
-}
-
 var eventCols = []table.Col{
 	{Title: "TIME", Width: 8},
 	{Title: "KIND", Width: 9, Prio: 2},
@@ -34,7 +27,7 @@ func (m *Model) observe() {
 		if m.snap.Time.Sub(e.Time) > recentWindow {
 			break
 		}
-		if e.Kind != docker.KindContainer || quietActions[e.Action] {
+		if e.Kind != docker.KindContainer {
 			continue
 		}
 		m.recentIDs[e.ID] = true
@@ -77,9 +70,6 @@ func (m *Model) eventPane() []string {
 	lines := []string{styleHeader.Render(m.fit(table.HeaderLine(cols)))}
 	for i := len(m.snap.Log) - 1; i >= 0 && len(lines) < n; i-- {
 		e := &m.snap.Log[i]
-		if e.Kind == docker.KindContainer && quietActions[e.Action] {
-			continue
-		}
 		cells := []table.Cell{
 			table.Text(e.Time.Local().Format("15:04:05")),
 			table.Text(string(e.Kind)),

@@ -264,10 +264,18 @@ func (s *Store) handle(ctx context.Context, ev Event) {
 	}
 }
 
+// quietActions are container events that never change a container; they
+// are neither logged nor followed by an inspect. "top" among them is caused
+// by listing a container's processes.
+var quietActions = map[string]bool{
+	"top": true, "resize": true, "attach": true, "detach": true, "export": true,
+	"commit": true, "copy": true, "archive-path": true, "extract-to-dir": true,
+}
+
 func (s *Store) handleContainer(ctx context.Context, ev Event) {
 	switch {
 	case ev.Actor.ID == "":
-	case strings.HasPrefix(ev.Action, "exec_"): // frequent, and never changes a container
+	case strings.HasPrefix(ev.Action, "exec_"), quietActions[ev.Action]: // never change a container
 	case ev.Action == "destroy":
 		s.remove(ev.Actor.ID)
 	default:

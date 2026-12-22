@@ -23,6 +23,7 @@ func TestLogEntries(t *testing.T) {
 	d.Emit(id, "die")
 	d.Emit(id, "exec_create: sh")
 	d.Emit(id, "exec_die")
+	d.Emit(id, "top")
 	d.EmitEvent("container", "health_status: healthy", id, named)
 	d.EmitEvent("container", "start", id, nil)
 	d.EmitEvent("network", "connect", "n1", map[string]string{"name": "front", "container": id})

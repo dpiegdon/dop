@@ -165,6 +165,7 @@ func (d *Daemon) serveTop(w http.ResponseWriter, r *http.Request) {
 	}
 	d.stats.mu.Unlock()
 	serveDoc(w, id, 0, doc)
+	d.Emit(id, "top") // as the daemon does
 }
 
 func (d *Daemon) serveInfo(w http.ResponseWriter, _ *http.Request) {

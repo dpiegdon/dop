@@ -17,7 +17,6 @@ func TestEventPane(t *testing.T) {
 	snap.Log = []docker.LogEntry{
 		{Time: at(time.Hour), Kind: docker.KindImage, Action: "pull", Name: "nginx:1.27"},
 		{Time: at(time.Minute), Kind: docker.KindContainer, Action: "die", ID: "solo", Name: "solo", Detail: "exit 137"},
-		{Time: at(2 * time.Second), Kind: docker.KindContainer, Action: "top", ID: "shop-b", Name: "shop-b"},
 		{Time: at(time.Second), Kind: docker.KindContainer, Action: "health_status", ID: "shop-a", Name: "shop-a", Detail: "unhealthy"},
 	}
 	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 18}, snap)
@@ -31,15 +30,15 @@ func TestEventPane(t *testing.T) {
 	if len(lines) != 18 {
 		t.Fatalf("view has %d lines, want 18", len(lines))
 	}
-	// Newest first, quiet events left out.
+	// Newest first.
 	health := strings.Index(view, "health_status")
 	die := strings.Index(view, "exit 137")
 	pull := strings.Index(view, "nginx:1.27")
-	if health < 0 || die < health || pull < die || strings.Contains(view, " top ") {
+	if health < 0 || die < health || pull < die {
 		t.Errorf("event order or content wrong:\n%s", view)
 	}
 
-	// Only the container with a fresh, meaningful event is marked.
+	// Only the container with a fresh event is marked.
 	for _, line := range lines {
 		marked := strings.Contains(line, "●")
 		switch {

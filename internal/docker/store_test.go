@@ -98,6 +98,7 @@ func TestStoreFollowsEvents(t *testing.T) {
 	// exec events must not trigger an inspect: change the state silently
 	// and check that an exec event does not pick it up.
 	d.Set(fakedocker.Container{ID: "b", Name: "beta", State: "running"}, "exec_start: sh")
+	d.Emit("b", "top")
 	d.Remove("c")
 	waitFor(t, "removal", func() bool { return len(s.Containers()) == 2 })
 	if !slices.Equal(names(s), []string{"alpha:exited", "beta:exited"}) {

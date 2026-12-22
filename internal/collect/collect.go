@@ -111,6 +111,9 @@ func (c *Collector) Snapshot(now time.Time) table.Snapshot {
 	return snap
 }
 
+// changeGap is the pause before the snapshot that follows a change.
+const changeGap = 100 * time.Millisecond
+
 // Run calls emit with a snapshot every interval, and also right after the
 // container set changes or a snapshot is asked for, until ctx ends.
 func (c *Collector) Run(ctx context.Context, interval time.Duration, emit func(table.Snapshot)) {
@@ -122,8 +125,14 @@ func (c *Collector) Run(ctx context.Context, interval time.Duration, emit func(t
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-		case <-c.store.Changed:
 		case <-c.kick:
+		case <-c.store.Changed:
+			// A stream of events must not turn into a stream of snapshots.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(changeGap):
+			}
 		}
 	}
 }

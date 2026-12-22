@@ -30,7 +30,7 @@ func (s *Store) logEvent(ev Event) {
 	kind := Kind(ev.Type)
 	switch kind {
 	case KindContainer:
-		if strings.HasPrefix(ev.Action, "exec_") {
+		if strings.HasPrefix(ev.Action, "exec_") || quietActions[ev.Action] {
 			return
 		}
 	case KindVolume:
