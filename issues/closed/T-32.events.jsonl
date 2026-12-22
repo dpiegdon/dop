@@ -1,0 +1,3 @@
+{"actor": "claude", "at": "2026-12-22T14:38:07+00:00", "kind": "created", "ref": "main@21ab6b7", "text": "Standard short/long command line options"}
+{"actor": "claude", "at": "2026-12-22T14:38:07+00:00", "kind": "claimed", "ref": "main@21ab6b7", "text": "claude"}
+{"actor": "claude", "at": "2026-12-22T14:39:29+00:00", "kind": "closed", "ref": "main@93c4774", "text": "make check passes; parseArgs tests (bundled short options, long forms, old single-dash long forms rejected, validation). Run against dopfake: -bjn 1, --sort=cpu -o, -c NAME, -v, --version. New dependency spf13/pflag (BSD-3). Breaking: -json, -flat, -host, -source, -mouse=false, -version no longer work."}
