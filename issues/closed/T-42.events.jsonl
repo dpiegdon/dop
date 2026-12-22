@@ -1,0 +1,3 @@
+{"actor": "claude", "at": "2026-12-22T20:32:31+00:00", "kind": "created", "ref": "main@7ba61d0", "text": "Review follow-ups: timeouts, log memory, output cleaning"}
+{"actor": "claude", "at": "2026-12-22T20:41:48+00:00", "kind": "claimed", "ref": "main@f5276bb", "text": "claude"}
+{"actor": "claude", "at": "2026-12-22T20:44:30+00:00", "kind": "closed", "ref": "main@845c068", "text": "make check passes. Tests: stuck inspect skipped and retried, Clean on bidi/zero-width/marks, log byte budget, 20000-deep process chain. Not tested: timeout against a real stalled daemon. Events and log streams stay without deadline by design."}
