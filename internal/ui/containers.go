@@ -250,7 +250,7 @@ func (s *containers) title(m *Model) string {
 func (s *containers) header(*Model) string { return table.HeaderLine(s.cols) }
 
 func (s *containers) help(*Model) string {
-	return s.filter.help("? help  enter procs  l logs  i inspect  space fold  <> sort  / filter  a totals  e events  q quit")
+	return s.filter.help("? help  enter procs  l logs  i details  space fold  <> sort  / filter  a totals  e events  q quit")
 }
 
 func (s *containers) lines(m *Model, height int) []string {

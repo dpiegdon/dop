@@ -217,8 +217,8 @@ func limitText(frac float64, limit, flag string) string {
 }
 
 // flags returns the one-character markers for the CPU and memory limit
-// cells: "T" when CPU was throttled since the last sample, "!" when the
-// container has had OOM kills.
+// cells: "T" when CPU was throttled, "!" when the container has had OOM
+// kills.
 func (c *Cells) flags() (cpu, mem string) {
 	if c.Throttled {
 		cpu = "T"

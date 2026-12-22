@@ -138,7 +138,7 @@ func (s *detail) title(*Model) string {
 func (s *detail) header(*Model) string { return "" }
 
 func (s *detail) help(*Model) string {
-	h := "? help  ↑↓ move  enter follow→links  / search  n next  i json  q back"
+	h := "? help  ↑↓ move  enter follow→links  / search  n next  N previous  i json  q back"
 	switch s.kind {
 	case docker.KindContainer:
 		h += "  e env"
@@ -228,7 +228,7 @@ func (s *raw) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 func (s *raw) title(*Model) string  { return s.heading + s.find.title() }
 func (s *raw) header(*Model) string { return "" }
 func (s *raw) help(*Model) string {
-	return s.find.help("? help  ↑↓ move  / search  n next  i details  q back")
+	return s.find.help("? help  ↑↓ move  / search  n next  N previous  i details  q back")
 }
 
 func (s *raw) lines(m *Model, height int) []string {
@@ -629,7 +629,7 @@ func (b *detailBuilder) image(img *docker.Image) {
 	b.end()
 
 	if len(outdated) > 0 {
-		b.begin("Running an older image than this tag")
+		b.begin("Containers of an older image of this tag")
 		for _, c := range outdated {
 			b.link(docker.KindContainer, c.ID, c.Name, c.State,
 				table.Span{Text: "  " + c.Image + " was " + table.ShortID(c.ImageID), Style: table.Warn})

@@ -42,8 +42,7 @@ type Snapshot struct {
 	// EndpointRatesFor; containers whose traffic is not known are absent.
 	EndpointRates    map[string]sample.IfRate
 	EndpointRatesFor string
-	// Fallback is set when metrics come from the Docker stats API
-	// because the daemon's cgroup tree is not readable here.
+	// Fallback is set when metrics come from the Docker stats API.
 	Fallback bool
 }
 
@@ -144,6 +143,9 @@ type Row struct {
 	// values in a totals mode, summed for group rows.
 	Mode    Mode
 	Amounts Amounts
+	// Published is the number of host ports reachable from other hosts;
+	// summed for group rows.
+	Published int
 
 	// Group rows only.
 	Running, Total int
@@ -151,9 +153,6 @@ type Row struct {
 	// Health is the worst health among the group's containers:
 	// unhealthy, then starting, then healthy; "" when none has a health check.
 	Health string
-	// Published is the number of host ports reachable from other hosts;
-	// summed for group rows.
-	Published int
 	// Members are the IDs of the group's visible containers.
 	Members []string
 }

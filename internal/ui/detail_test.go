@@ -75,7 +75,7 @@ func TestOtherDetails(t *testing.T) {
 	wantView(t, openDetail(Deps{}, docker.KindVolume, "scratch"), "1.0M", "Used by", "none")
 
 	wantView(t, openDetail(Deps{}, docker.KindImage, newWeb),
-		"dop  image: shop/web:latest", "4e34e34e34e3", "20M", "Running an older image than this tag", "→ shop-web-1", "was 01d01d01d01d")
+		"dop  image: shop/web:latest", "4e34e34e34e3", "20M", "Containers of an older image of this tag", "→ shop-web-1", "was 01d01d01d01d")
 	m = openDetail(Deps{}, docker.KindImage, oldWeb)
 	wantView(t, m, "none (dangling)", "→ shop-web-1")
 	rejectView(t, m, "older image")

@@ -20,10 +20,10 @@ type jsonSnapshot struct {
 }
 
 type jsonHost struct {
-	CPUs       int     `json:"cpus"`
-	CPUPercent float64 `json:"cpu_percent"`
-	MemTotal   uint64  `json:"mem_total_bytes"`
-	MemUsed    uint64  `json:"mem_used_bytes"`
+	CPUs       int      `json:"cpus"`
+	CPUPercent *float64 `json:"cpu_percent,omitempty"`
+	MemTotal   uint64   `json:"mem_total_bytes"`
+	MemUsed    *uint64  `json:"mem_used_bytes,omitempty"`
 }
 
 // jsonPort is a published port.
@@ -167,12 +167,12 @@ func stallJSON(st sample.Stall) *jsonStall {
 func WriteJSON(w io.Writer, snap table.Snapshot, opts table.Options) error {
 	opts.Flat = true
 	out := jsonSnapshot{
-		Time: snap.Time,
-		Host: jsonHost{
-			CPUs: snap.Host.CPUs, CPUPercent: snap.Host.CPUPercent,
-			MemTotal: snap.Host.MemTotal, MemUsed: snap.Host.MemUsed,
-		},
+		Time:       snap.Time,
+		Host:       jsonHost{CPUs: snap.Host.CPUs, MemTotal: snap.Host.MemTotal},
 		Containers: []jsonContainer{},
+	}
+	if !snap.Fallback { // the stats API knows neither host usage nor OOM kills
+		out.Host.CPUPercent, out.Host.MemUsed = &snap.Host.CPUPercent, &snap.Host.MemUsed
 	}
 	if snap.Err != nil {
 		out.Error = snap.Err.Error()
@@ -194,7 +194,10 @@ func WriteJSON(w io.Writer, snap table.Snapshot, opts table.Options) error {
 			jc.ExitCode = &c.ExitCode
 		}
 		if m.OK {
-			jc.MemUsage, jc.Pids, jc.OOMKills = &m.MemUsage, &m.Pids, &m.OOMKills
+			jc.MemUsage, jc.Pids = &m.MemUsage, &m.Pids
+			if !snap.Fallback {
+				jc.OOMKills = &m.OOMKills
+			}
 			jc.CPULimit, jc.MemLimit, jc.PidsLimit = m.CPULimit, m.MemLimit, m.PidsLimit
 			cpu := m.CPUTime.Seconds()
 			jc.CPUSeconds, jc.DiskReadBytes, jc.DiskWriteBytes = &cpu, &m.DiskReadBytes, &m.DiskWriteBytes
