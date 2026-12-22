@@ -1,0 +1,12 @@
+{
+  "body": "Review 2026-12-22. (a) inspect/list calls have no deadline; a hung inspect stalls the model without an error. (b) log buffer is bounded by lines (5000, 200000 after S) at up to 64 KiB each. (c) daemon error text, State, Health and the batch -c name reach the terminal without table.Clean; Clean passes bidi and zero-width characters. (d) cmdline read up to 4 MiB per process; tree mode quadratic in chain depth. (e) dopfake removes DIR/docker.sock without checking DIR.",
+  "created_at": "2026-12-22T20:32:31+00:00",
+  "id": "T-42",
+  "labels": [
+    "security",
+    "agent"
+  ],
+  "priority": 3,
+  "title": "Review follow-ups: timeouts, log memory, output cleaning",
+  "updated_at": "2026-12-22T20:32:31+00:00"
+}
