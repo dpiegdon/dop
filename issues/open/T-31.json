@@ -1,0 +1,14 @@
+{
+  "body": "User request 2026-12-22: click selects a row, double-click = enter, click folds a group, wheel moves the cursor, right button = back, view tabs in the title clickable, wheel on the title cycles views; off via flag or DOP_MOUSE=off|0|false.",
+  "created_at": "2026-12-22T14:29:22+00:00",
+  "id": "T-31",
+  "labels": [
+    "feature",
+    "ux",
+    "agent",
+    "ready"
+  ],
+  "priority": 3,
+  "title": "Basic mouse support",
+  "updated_at": "2026-12-22T14:29:22+00:00"
+}
