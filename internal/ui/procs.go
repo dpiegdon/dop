@@ -158,7 +158,7 @@ func (s *procs) title(m *Model) string {
 	for _, u := range s.usage() {
 		t += "   " + u.label + " " + u.text
 	}
-	t += fmt.Sprintf("   sort: %s%s", s.opts.Sort, s.arrow()) + m.limited()
+	t += fmt.Sprintf("   sort: %s%s", s.opts.Sort, s.arrow())
 	if !s.opts.Tree {
 		t += "   flat"
 	}

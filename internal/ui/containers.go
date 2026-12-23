@@ -238,7 +238,6 @@ func (s *containers) title(m *Model) string {
 		if m.snap.Fallback {
 			t += "  (stats API)"
 		}
-		t += m.limited()
 		if s.opts.RunningOnly {
 			t += "  running only"
 		}

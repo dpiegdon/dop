@@ -403,7 +403,7 @@ func (m Model) View() string {
 
 // titleLine renders a screen's title, setting the current view's tab apart.
 func (m *Model) titleLine(title string, marks []titleMark) string {
-	title = m.fit(title)
+	title = table.Pad(title, m.titleRoom(), false) + m.limited()
 	tabs := ""
 	for _, short := range []bool{false, true} {
 		if t := m.tabs(short); strings.Contains(title, t) {
@@ -443,11 +443,14 @@ type marked interface {
 }
 
 // marks are the parts to set apart in any title: the host's usage,
-// coloured like the limit bars.
+// coloured like the limit bars, and the note on unreadable values.
 func (m *Model) marks() []titleMark {
 	var out []titleMark
 	for _, u := range batch.HostUsage(m.snap) {
 		out = append(out, titleMark{u.Text, table.Level(u.Frac)})
+	}
+	if note := strings.TrimSpace(m.limited()); note != "" {
+		out = append(out, titleMark{note, table.Bad})
 	}
 	return out
 }
@@ -461,16 +464,27 @@ func tabName(v view, current bool) string {
 	return fmt.Sprintf("%d %s", v+1, viewNames[v])
 }
 
-// limited is the title's note that values are missing for lack of
-// permission, "" if none are.
+// limited is the note at the right end of the title that values are
+// missing for lack of permission, with the gap in front of it; "" if none
+// are, or the screen shows no such values.
 func (m *Model) limited() string {
+	switch m.top().(type) {
+	case *containers, *procs:
+	default:
+		return ""
+	}
 	switch {
 	case !m.snap.Denied():
 		return ""
 	case os.Geteuid() != 0:
-		return "  limited (not root)"
+		return "  limited data (not root)"
 	}
-	return "  limited (permissions)"
+	return "  limited data (permissions)"
+}
+
+// titleRoom is the width left for the title in front of the note.
+func (m *Model) titleRoom() int {
+	return max(m.width-runewidth.StringWidth(m.limited()), 0)
 }
 
 // tabs names the top-level lists, for titles; short gives the other lists
@@ -490,7 +504,7 @@ func (m *Model) tabParts(short bool) []string {
 
 // withTabs returns title(tabs) with the long tabs if that fits the screen.
 func (m *Model) withTabs(title func(tabs string) string) string {
-	if t := title(m.tabs(false)); runewidth.StringWidth(t) <= m.width {
+	if t := title(m.tabs(false)); runewidth.StringWidth(t) <= m.titleRoom() {
 		return t
 	}
 	return title(m.tabs(true))

@@ -31,8 +31,8 @@ default `~/.docker`, holds `ca.pem`, `cert.pem` and `key.pem`.
 
 A value that cannot be read for lack of permission shows as `?` (USER:
 the UID with `?`), a sum that leaves such values out starts with `≥`, and
-the title of the container and process views says `limited (not root)`, as
-root `limited (permissions)`. Without root this concerns other users'
+the title of the container and process views ends with
+`limited data (not root)`, as root `limited data (permissions)`. Without root this concerns other users'
 processes:
 container network counters, process I/O, user names, and per-network
 traffic of containers on several networks.
@@ -170,7 +170,7 @@ set.
 | `→` | details | a link to follow with `enter` |
 | `‹` `›` | header, after NAME | columns hidden on that side |
 | `(stats API)` | title | metrics come from the `api` source |
-| `limited (…)` | title | some values were not readable |
+| `limited data (…)` | title, right, red | some values were not readable |
 
 Group rows show `T` and `!` when any of their containers does. `T` in
 batch output covers the last update only.

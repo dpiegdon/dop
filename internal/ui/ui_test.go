@@ -296,7 +296,13 @@ func TestLimitedNote(t *testing.T) {
 	rejectView(t, m, "limited")
 	s.Entries[0].M.NetDenied = true
 	m = send(m, s)
-	wantView(t, m, "limited (not root)", "?")
+	wantView(t, m, "limited data (not root)", "?")
+	if !strings.Contains(m.View(), styled(table.Bad, "limited data (not root)")) {
+		t.Error("the note should be red")
+	}
+	if title := strings.SplitN(stripANSI(m.View()), "\n", 2)[0]; !strings.HasSuffix(title, "  limited data (not root)") || runewidth.StringWidth(title) != 160 {
+		t.Errorf("the note should end the title: %q", title)
+	}
 }
 
 // totalsSnapshot is procSnapshot taken secs seconds later, with counters that

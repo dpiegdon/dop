@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Title: the views form a bar, the current one cyan.
+- Title: the note on unreadable values is `limited data (…)`, red, at the
+  right.
 - Process view: the title shows the container's limits, coloured; the tree
   is the default (T-46).
 
