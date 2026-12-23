@@ -99,8 +99,12 @@ var (
 	styleSelected = lipgloss.NewStyle().Reverse(true)
 	// styleActive marks what is currently chosen: the view in the title
 	// and the column rows are ordered by in the header.
-	styleActive = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
-	styles      = map[table.Style]lipgloss.Style{
+	// Not bold: many terminals draw bold black as dark grey.
+	styleActive = lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
+	// styleTab marks the other views in the title, and the gaps between
+	// the views.
+	styleTab = lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("7"))
+	styles   = map[table.Style]lipgloss.Style{
 		table.Dim:  lipgloss.NewStyle().Faint(true),
 		table.Bold: lipgloss.NewStyle().Bold(true),
 		table.Good: lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
@@ -396,18 +400,28 @@ func (m Model) View() string {
 // titleLine renders a screen's title, setting the current view's tab apart.
 func (m *Model) titleLine(title string) string {
 	title = m.fit(title)
-	tab := tabName(m.current, true)
-	before, after, found := strings.Cut(title, tab)
-	if !found {
-		return title
-	}
-	// The host's usage is coloured like the limit bars.
-	for _, u := range batch.HostUsage(m.snap) {
-		if head, tail, ok := strings.Cut(after, u.Text); ok {
-			after = head + styled(table.Level(u.Frac), u.Text) + tail
+	for _, short := range []bool{false, true} {
+		before, after, found := strings.Cut(title, m.tabs(short))
+		if !found {
+			continue
 		}
+		// The host's usage is coloured like the limit bars.
+		for _, u := range batch.HostUsage(m.snap) {
+			if head, tail, ok := strings.Cut(after, u.Text); ok {
+				after = head + styled(table.Level(u.Frac), u.Text) + tail
+			}
+		}
+		parts := m.tabParts(short)
+		for v := range parts {
+			if view(v) == m.current {
+				parts[v] = styleActive.Render(parts[v])
+			} else {
+				parts[v] = styleTab.Render(parts[v])
+			}
+		}
+		return before + strings.Join(parts, styleTab.Render(" ")) + after
 	}
-	return before + styleActive.Render(tab) + after
+	return title
 }
 
 // tabName names a top-level list as it appears in titles. The current one is
@@ -433,7 +447,9 @@ func (m *Model) limited() string {
 
 // tabs names the top-level lists, for titles; short gives the other lists
 // by number only.
-func (m *Model) tabs(short bool) string {
+func (m *Model) tabs(short bool) string { return strings.Join(m.tabParts(short), " ") }
+
+func (m *Model) tabParts(short bool) []string {
 	parts := make([]string, numViews)
 	for v := range numViews {
 		parts[v] = tabName(v, v == m.current)
@@ -441,7 +457,7 @@ func (m *Model) tabs(short bool) string {
 			parts[v] = strconv.Itoa(int(v) + 1)
 		}
 	}
-	return strings.Join(parts, " ")
+	return parts
 }
 
 // withTabs returns title(tabs) with the long tabs if that fits the screen.

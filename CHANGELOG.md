@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Title: the views form a bar, the current one cyan.
+
 ## 0.7.0 (2026-12-23)
 
 - Process view: `T` lists the threads of each process below it (T-44).
