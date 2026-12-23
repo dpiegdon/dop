@@ -1,0 +1,14 @@
+{
+  "body": "User request: a click on a hint in the bottom line, such as 'a totals', acts as that key.",
+  "created_at": "2026-12-23T14:35:48+00:00",
+  "id": "T-45",
+  "labels": [
+    "feature",
+    "ux",
+    "agent",
+    "ready"
+  ],
+  "priority": 3,
+  "title": "Footer hints are clickable",
+  "updated_at": "2026-12-23T14:35:48+00:00"
+}
