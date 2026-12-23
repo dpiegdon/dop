@@ -79,7 +79,7 @@ func Format(r *Row, now time.Time) Cells {
 		c.Net = "≥" + c.Net // some members could not be read
 	}
 	c.Mem = Bytes(float64(m.MemUsage))
-	c.Pids = fmt.Sprint(m.Pids)
+	c.Pids = pidsText(r)
 	if p := math.Round(r.Pressure); p > 0 {
 		c.PSI, c.PSIStyle = fmt.Sprintf("%.0f%%", p), PressureStyle(p)
 	} else if r.PressureOK {
@@ -99,9 +99,6 @@ func Format(r *Row, now time.Time) Cells {
 	if m.MemLimit > 0 {
 		c.MemLimit = Bytes(float64(m.MemLimit))
 		c.MemFrac = float64(m.MemUsage) / float64(m.MemLimit)
-	}
-	if m.PidsLimit > 0 {
-		c.Pids = fmt.Sprintf("%d/%d", m.Pids, m.PidsLimit)
 	}
 	return c
 }
@@ -235,6 +232,32 @@ const SparkWidth = 8
 // cpuTimeTitle is the title of the CPU column in the totals modes.
 const cpuTimeTitle = "TIME"
 
+// pidsText is the PIDS cell of a row with known metrics: the tasks, with
+// the limit for a container that has one.
+func pidsText(r *Row) string {
+	if m := &r.Metrics; r.Kind != RowGroup && m.PidsLimit > 0 {
+		return fmt.Sprintf("%d/%d", m.Pids, m.PidsLimit)
+	}
+	return fmt.Sprint(r.Metrics.Pids)
+}
+
+// ContainerColsOf returns the columns of the container table in mode, with
+// PIDS wide enough for rows.
+func ContainerColsOf(mode Mode, rows []Row) []Col {
+	cols := ContainerColsFor(mode)
+	for i := range cols {
+		if cols[i].Title != "PIDS" {
+			continue
+		}
+		for j := range rows {
+			if rows[j].Metrics.OK {
+				cols[i].Width = max(cols[i].Width, len(pidsText(&rows[j])))
+			}
+		}
+	}
+	return cols
+}
+
 // ContainerCols returns the columns of the container table in Rates.
 func ContainerCols() []Col { return ContainerColsFor(Rates) }
 
@@ -255,7 +278,7 @@ func ContainerColsFor(mode Mode) []Col {
 		{Title: "MEM/LIMIT", Width: 13, Prio: 3},
 		{Title: "NET rx/tx", Width: 11, Right: true, Prio: 5},
 		{Title: "DISK r/w", Width: 11, Right: true, Prio: 6},
-		{Title: "PSI", Width: 5, Right: true, Prio: 7},
+		{Title: "PSI", Width: 4, Right: true, Prio: 7},
 		{Title: "PIDS", Width: 7, Right: true, Prio: 4},
 		{Title: "PUB", Width: 3, Right: true, Prio: 4},
 	}

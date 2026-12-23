@@ -218,7 +218,7 @@ func TestFit(t *testing.T) {
 	noPSI := strings.Replace(noHistory, "PSI,", "", 1)
 	noDisk := strings.Replace(noPSI, "DISK r/w,", "", 1)
 	for total, want := range map[int]string{
-		132: all, 131: noHistory, 126: noHistory, 123: noHistory, 122: noPSI, 117: noPSI, 116: noDisk,
+		131: all, 130: noHistory, 126: noHistory, 122: noHistory, 121: noPSI, 117: noPSI, 116: noDisk,
 	} {
 		if got := titles(total); got != want {
 			t.Errorf("%d columns show %s, want %s", total, got, want)
@@ -396,5 +396,29 @@ func TestCleanInvisible(t *testing.T) {
 		if got := Clean(in); got != want {
 			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestPidsColumnWidth(t *testing.T) {
+	big := usage(1, 1)
+	big.Pids, big.PidsLimit = 102, 32768
+	snap := Snapshot{Entries: []Entry{
+		{ct("a", "p", "a", "1", "running", ""), usage(1, 1)},
+		{ct("b", "p", "b", "1", "running", ""), big},
+	}}
+	width := func(rows []Row) int {
+		cols := ContainerColsOf(Rates, rows)
+		return cols[slices.IndexFunc(cols, func(c Col) bool { return c.Title == "PIDS" })].Width
+	}
+	rows := Build(snap, Options{})
+	if got := width(rows); got != len("102/32768") {
+		t.Errorf("width %d, want %d", got, len("102/32768"))
+	}
+	if got := width(rows[:1]); got != 7 { // the project row: no limit
+		t.Errorf("width without long values %d, want 7", got)
+	}
+	cells := Format(&rows[len(rows)-1], time.Time{})
+	if cells.Pids != "102/32768" {
+		t.Errorf("cell %q", cells.Pids)
 	}
 }

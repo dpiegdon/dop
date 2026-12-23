@@ -49,7 +49,7 @@ func (s *containers) refresh(m *Model) {
 	s.opts.Filter = s.filter.text
 	s.opts.Totals = m.totals
 	s.rows = table.Build(s.marked(m.snap), s.opts)
-	s.cols = s.scroll.fit(table.ContainerColsFor(m.totals.Mode), m.width)
+	s.cols = s.scroll.fit(table.ContainerColsOf(m.totals.Mode, s.rows), m.width)
 	keys := make([]string, len(s.rows))
 	for i := range s.rows {
 		keys[i] = s.rows[i].Key

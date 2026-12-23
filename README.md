@@ -155,7 +155,7 @@ mark hidden columns on that side. The process and resource tables scroll the sam
 | NET rx/tx | bytes/s over all interfaces but `lo`; `host` in host network mode |
 | DISK r/w | bytes/s read and written |
 | PSI | [pressure](#memory-and-pressure): the highest `some` 10 s average of CPU, memory and I/O; yellow from 10 %, red from 40 %, a dim `0%` below 0.5 %; empty when unknown: no pressure data from the kernel, `api` source, not running. Groups: the highest of their containers |
-| PIDS | tasks, with the limit if one is set |
+| PIDS | tasks, with the limit if one is set; as wide as its longest value |
 | PUB | host ports reachable from other hosts: published, not on loopback only. Groups: the sum |
 
 Limit bars are green, yellow from 70 % and red from 90 %, as is the host's

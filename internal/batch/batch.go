@@ -55,7 +55,8 @@ func Write(w io.Writer, snap table.Snapshot, opts table.Options) error {
 	if snap.Err != nil {
 		fmt.Fprintf(&b, "error: %s\n", table.Clean(snap.Err.Error()))
 	}
-	cols := table.ContainerCols()
+	rows := table.Build(snap, opts)
+	cols := table.ContainerColsOf(table.Rates, rows)
 	for i := range cols {
 		if cols[i].Title == "HISTORY" {
 			cols[i].Width = 0 // a single reading has no history
@@ -63,7 +64,6 @@ func Write(w io.Writer, snap table.Snapshot, opts table.Options) error {
 	}
 	cols = table.Fit(cols, lineWidth)
 	writeLine(&b, table.HeaderLine(cols))
-	rows := table.Build(snap, opts)
 	for i := range rows {
 		c := table.Format(&rows[i], snap.Time)
 		writeLine(&b, table.Line(cols, c.Grid(false, nil), table.Plain, nil))
