@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2026-12-23)
 
 - Title: the views form a bar, the current one cyan.
 - Title: the note on unreadable values is `limited data (…)`, red, at the
