@@ -8,6 +8,7 @@
     "agent",
     "ready"
   ],
+  "owner": "claude",
   "priority": 3,
   "title": "Footer hints are clickable",
   "updated_at": "2026-12-23T14:35:48+00:00"
