@@ -1,0 +1,3 @@
+{"actor": "claude", "at": "2026-12-23T14:27:54+00:00", "kind": "created", "ref": "main@b8e200e", "text": "Process view: show threads"}
+{"actor": "claude", "at": "2026-12-23T14:27:55+00:00", "kind": "claimed", "ref": "main@b8e200e", "text": "claude"}
+{"actor": "claude", "at": "2026-12-23T14:35:47+00:00", "kind": "closed", "ref": "main@8cdbe91", "text": "make check passes. Tests in sample, table and ui; seen in tmux against dopfake (flat, tree, totals). Threads show state and CPU only; cgroup source only; not in batch output. Not run on a real host."}
