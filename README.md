@@ -3,17 +3,7 @@
 A `top` for Docker containers, grouped by compose project. Read-only.
 Changes per release: [CHANGELOG.md](CHANGELOG.md).
 
-```
-dop  [1 containers] 2 networks 3 volumes 4 images  6 containers (6 running)   CPU 3.1 of 8 cores   MEM 4.9G/16G  sort: cpu↓
-NAME                 STATE          HEALTH      CPU%↓ CPU/LIMIT     HISTORY     MEM MEM/LIMIT       NET rx/tx    DISK r/w  PSI    PIDS PUB
-▼ shop               4/4 up         healthy      256% T             ▅▆▇█▇▆▇█   2.3G !               1.9M/4.4M    1.2M/14M  62%     150   4
-  ├ ▼ web ×2         2/2 up         healthy      120%               ▆▇█▇▆▇██   741M                 870K/3.4M    3.0K/27K   3%      47   4
-  │   ├ web-2        up 3h          healthy       68% ██░░░ 2       ▇██▇▆▇██   393M ██░░░ 1.0G      420K/1.6M    1.0K/12K   2%      24   2
-  │   └ web-1        up 3h          healthy       52% █░░░░ 2       ▆▇█▇▆▅▆▇   348M ██░░░ 1.0G      450K/1.8M    2.0K/15K   2%      23   2
-  ├ db               up 2d          healthy       82%               ▅▆█▇▆▇██   1.4G █████ 1.5G !    900K/650K    1.2M/14M  15%      36
-  └ worker           up 14s ↻8 ●                  50% █████ 0.5 T   ████████   155M                   30K/25K       0/40K  62%  61/100
-▶ (standalone)       2/2 up         unhealthy      2%               ▃▃▄▃▃▃▄▃    68M                 2.1K/1.1K    10K/5.0K   0%      11   1
-```
+![dop container view](docs/screenshot.png)
 
 ## Requirements
 
