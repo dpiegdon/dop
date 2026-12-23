@@ -1,0 +1,3 @@
+{"actor": "claude", "at": "2026-12-23T14:35:48+00:00", "kind": "created", "ref": "main@8cdbe91", "text": "Footer hints are clickable"}
+{"actor": "claude", "at": "2026-12-23T14:35:48+00:00", "kind": "claimed", "ref": "main@8cdbe91", "text": "claude"}
+{"actor": "claude", "at": "2026-12-23T14:37:26+00:00", "kind": "closed", "ref": "main@b056ff3", "text": "make check passes. Tests for clicks on keys, descriptions, gaps, two-key hints, prompts and notes; seen in tmux with injected clicks on a totals and e events."}
