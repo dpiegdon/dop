@@ -193,7 +193,7 @@ func (s *resources) help(*Model) string {
 	if s.kind == docker.KindNetwork {
 		own = "a totals  "
 	}
-	return s.filter.help("? help  ↑↓ move  enter inspect  " + fold + "<> sort  / filter  " + own + "tab views  q quit")
+	return s.filter.help("? help  ↑↓ move  enter details  " + fold + "<> sort  / filter  " + own + "tab views  q quit")
 }
 
 func (s *resources) lines(m *Model, height int) []string {

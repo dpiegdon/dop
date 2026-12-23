@@ -98,6 +98,7 @@ Mouse:
 | double click | as `enter` |
 | right button | back, as `esc` |
 | click on a column title | sort by that column; on the sort column: reverse the order |
+| click on a hint in the last line | as its key; in `↑↓` and `<>` each key by itself |
 | wheel | move the cursor by one row, text screens (logs, JSON, help) by 3 lines; on the title: next, previous view |
 | `alt`+wheel, sideways wheel | scroll the columns, as `←` `→`. `shift`+wheel too where the terminal passes it on; most keep `shift` for selecting text |
 

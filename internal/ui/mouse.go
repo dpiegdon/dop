@@ -110,6 +110,9 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			m.clickHeader(msg.X)
 			return nil
 		}
+		if msg.Y == m.height-1 {
+			return m.clickHint(msg.X)
+		}
 		return m.clickRow(msg.X, msg.Y)
 	}
 	return nil
@@ -204,4 +207,54 @@ func (m *Model) tabAt(x int) (view, bool) {
 		}
 	}
 	return 0, false
+}
+
+// clickHint presses the key of the hint at column x of the last line. In
+// a hint for two keys, such as "↑↓ move", each key is its own target and
+// the description belongs to the second.
+func (m *Model) clickHint(x int) tea.Cmd {
+	top := m.top()
+	if top.capturing() {
+		return nil
+	}
+	col := 0
+	for item := range strings.SplitSeq(m.fit(top.help(m)), "  ") {
+		start := col + len(item) - len(strings.TrimLeft(item, " "))
+		col += runewidth.StringWidth(item) + 2
+		if x < start || x >= col-2 {
+			continue
+		}
+		keys, _, _ := strings.Cut(strings.TrimSpace(item), " ")
+		if msg, ok := hintKey(keys, x-start); ok {
+			return m.key(msg)
+		}
+		return nil
+	}
+	return nil
+}
+
+// hintKey returns the key press a hint's key text stands for, clicked at
+// cell at; false if it names no key.
+func hintKey(keys string, at int) (tea.KeyMsg, bool) {
+	switch keys {
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}, true
+	case "space":
+		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}, true
+	case "tab":
+		return tea.KeyMsg{Type: tea.KeyTab}, true
+	case "↑↓":
+		if at == 0 {
+			return tea.KeyMsg{Type: tea.KeyUp}, true
+		}
+		return tea.KeyMsg{Type: tea.KeyDown}, true
+	}
+	r := []rune(keys)
+	switch {
+	case len(r) == 2 && keys == "<>":
+		r = r[min(at, 1):][:1]
+	case len(r) != 1:
+		return tea.KeyMsg{}, false
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: r}, true
 }

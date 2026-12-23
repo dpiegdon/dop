@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-runewidth"
 
 	"github.com/dpiegdon/dop/internal/table"
 )
@@ -42,9 +43,9 @@ func TestMouseSelectsAndOpens(t *testing.T) {
 	if len(m.stack) != 0 {
 		t.Error("the right button should go back")
 	}
-	// Releases, clicks below the rows and on the footer do nothing.
+	// Releases and clicks below the rows do nothing.
 	before := cs(m).list.index()
-	m = send(m, tea.MouseMsg{X: 3, Y: 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease}, leftClick(3, 13))
+	m = send(m, tea.MouseMsg{X: 3, Y: 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease}, leftClick(3, 12))
 	if cs(m).list.index() != before || len(m.stack) != 0 {
 		t.Error("a release or a click outside the rows must not act")
 	}
@@ -205,5 +206,80 @@ func TestMouseSortsResources(t *testing.T) {
 	m = send(m, leftClick(columnEnd(t, m, "SIZE"), 1))
 	if s := rs(m); s.opts.Sort != table.ResourceSize || s.opts.Reverse {
 		t.Errorf("click on SIZE: sort %v, reverse %v", s.opts.Sort, s.opts.Reverse)
+	}
+}
+
+// hintAt returns the column of text in the last line, plus off.
+func hintAt(t *testing.T, m Model, text string, off int) tea.MouseMsg {
+	t.Helper()
+	lines := strings.Split(m.View(), "\n")
+	last := stripANSI(lines[len(lines)-1])
+	i := strings.Index(last, text)
+	if i < 0 {
+		t.Fatalf("last line lacks %q: %q", text, last)
+	}
+	return leftClick(runewidth.StringWidth(last[:i])+off, len(lines)-1)
+}
+
+func TestMouseHints(t *testing.T) {
+	m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 14}, snapshot(60, 30))
+	m = send(m, hintAt(t, m, "a totals", 4))
+	if m.totals.Mode != table.SinceSwitch {
+		t.Errorf("click on the description of a: mode %v", m.totals.Mode)
+	}
+	m = send(m, hintAt(t, m, "<> sort", 1))
+	if got := cs(m).opts.Sort; got != table.SortCPU {
+		t.Errorf("click on >: sort %v", got)
+	}
+	m = send(m, hintAt(t, m, "<> sort", 0))
+	if got := cs(m).opts.Sort; got != table.SortName {
+		t.Errorf("click on <: sort %v", got)
+	}
+	// Between hints, and on text that is no hint, nothing happens.
+	before := m.View()
+	m = send(m, hintAt(t, m, "a totals", -1), hintAt(t, m, "a totals", 8))
+	if m.View() != before {
+		t.Error("a click between hints changed the view")
+	}
+
+	// With a filter in front the hints still line up.
+	m = send(m, key("/"), key("s"))
+	if m = send(m, hintAt(t, m, "enter keep", 0)); !m.top().capturing() {
+		t.Fatal("a click while typing must do nothing")
+	}
+	m = send(m, key("enter"))
+	m = send(m, hintAt(t, m, "filter: s", 0))
+	if cs(m).filter.text != "s" || len(m.stack) != 0 {
+		t.Error("a click on the filter note must do nothing")
+	}
+	m = send(m, hintAt(t, m, "? help", 0))
+	if _, ok := m.top().(*help); !ok {
+		t.Fatalf("click on ?: %T", m.top())
+	}
+	if m = send(m, hintAt(t, m, "q back", 3)); len(m.stack) != 0 {
+		t.Error("click on q back in the help screen")
+	}
+
+	m = send(m, key("esc"), key("t"), key("down"))
+	m = send(m, hintAt(t, m, "enter procs", 0))
+	if _, ok := m.top().(*procs); !ok {
+		t.Fatalf("click on enter: %T", m.top())
+	}
+}
+
+func TestHintKey(t *testing.T) {
+	for _, tt := range []struct {
+		keys string
+		at   int
+		want string
+	}{
+		{"↑↓", 0, "up"}, {"↑↓", 1, "down"}, {"↑↓", 5, "down"}, {"<>", 0, "<"}, {"<>", 4, ">"},
+		{"enter", 2, "enter"}, {"space", 0, " "}, {"tab", 0, "tab"}, {"T", 0, "T"}, {"&", 0, "&"},
+		{"no", 0, ""}, {"filter:", 0, ""}, {"", 0, ""},
+	} {
+		msg, ok := hintKey(tt.keys, tt.at)
+		if got := msg.String(); ok != (tt.want != "") || ok && got != tt.want {
+			t.Errorf("hintKey(%q, %d) = %q, %v; want %q", tt.keys, tt.at, got, ok, tt.want)
+		}
 	}
 }

@@ -33,6 +33,7 @@ var helpText = []string{
 	"double click\tas enter",
 	"right button\tback",
 	"click on a column title\tsort by it; again: reverse the order",
+	"click on the last line\tas the key of the hint",
 	"wheel\tmove the cursor, text by 3 lines; on the title: next, previous view",
 	"alt+wheel\tscroll the columns; also a sideways wheel",
 	"",
