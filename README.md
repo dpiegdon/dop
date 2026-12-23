@@ -350,6 +350,7 @@ Tasks are tracked with [gittoc](https://github.com/dpiegdon/gittoc): `git toc li
 Versions follow [semver](https://semver.org); a release is the tag `vX.Y.Z`
 and the `version` variable in `cmd/dop/main.go`. `make build` stamps the
 binary from `git describe`. `dop --version` and the `?` screen show it.
+[CHANGELOG.md](CHANGELOG.md) lists the changes of each release.
 
 `cmd/dopfake` serves a fake Docker daemon with a fake cgroup and proc tree,
 for development without Docker:
