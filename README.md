@@ -1,6 +1,7 @@
 # dop
 
 A `top` for Docker containers, grouped by compose project. Read-only.
+Changes per release: [CHANGELOG.md](CHANGELOG.md).
 
 ```
 dop  [1 containers] 2 networks 3 volumes 4 images  6 containers (6 running)   CPU 3.1 of 8 cores   MEM 4.9G/16G  sort: cpu↓
