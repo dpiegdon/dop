@@ -21,6 +21,8 @@ type Target struct {
 	// CPULimit is the configured CPU limit in cores, 0 for none. It is for
 	// sources that cannot read cpu.max.
 	CPULimit float64
+	// Threads asks Processes for the threads of each process.
+	Threads bool
 }
 
 // Metrics is one container's usage at a sample. Limits are 0 when unset.
@@ -158,6 +160,11 @@ type Process struct {
 	Cmdline string
 	Threads int
 	RSS     uint64 // resident memory in bytes
+	// Tasks are the threads of a process that has more than one, when
+	// asked for: Thread is set, Pid is the thread ID, PPid the process,
+	// Comm the thread's name; they have a state and CPU usage only.
+	Tasks  []Process
+	Thread bool
 
 	// HasRates is false the first time a process is seen.
 	HasRates   bool

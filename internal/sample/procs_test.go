@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,7 +106,7 @@ func TestProcessFields(t *testing.T) {
 		Threads: 3, RSS: 25 * uint64(os.Getpagesize()), IOOK: true,
 		StartTime: 1000, CPUTimeOK: true, CPUTime: 110 * time.Millisecond, ReadBytes: 10, WriteBytes: 20,
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 }
@@ -449,5 +450,46 @@ func TestProcessTotals(t *testing.T) {
 	f.io(100, 1500, 5000)
 	if p := listProcs(t, s, at(1000), procsTarget)[0]; p.CPUTime != 13340*time.Millisecond || p.ReadBytes != 1500 {
 		t.Errorf("second sight: %+v", p)
+	}
+}
+
+func TestProcessThreads(t *testing.T) {
+	f := newFakeTree(t)
+	s := f.sampler()
+	f.pids(procsRel, 100, 200)
+	f.stat(100, fakeProc{comm: "app", utime: 100})
+	f.stat(200, fakeProc{comm: "one"})
+	task := func(tid int, comm string, utime uint64) {
+		f.procFile(100, fmt.Sprintf("task/%d/stat", tid), fmt.Sprintf(
+			"%d (%s) R 77 105 106 107 108 109 110 111 112 113 %d 0 116 117 118 119 3 121 5 123 25 125 126\n", tid, comm, utime))
+	}
+	task(100, "app", 10)
+	task(102, "worker 2", 50)
+	task(101, "worker (1)", 40)
+	f.procFile(100, "task/junk/stat", "x")
+	threads := procsTarget
+	threads.Threads = true
+
+	if ps := listProcs(t, s, t0, procsTarget); len(ps) != 2 || ps[0].Tasks != nil {
+		t.Fatalf("threads unasked: %+v", ps)
+	}
+	ps := listProcs(t, s, t0, threads)
+	if len(ps) != 2 || len(ps[0].Tasks) != 3 || ps[1].Tasks != nil {
+		t.Fatalf("got %+v", ps)
+	}
+	task(101, "worker (1)", 140) // one core for a second
+	ps = listProcs(t, s, t0.Add(time.Second), threads)
+	var got []string
+	for _, th := range ps[0].Tasks {
+		if !th.Thread || th.PPid != 100 || th.RSS != 0 || th.Threads != 0 || !th.HasRates || !th.CPUTimeOK {
+			t.Errorf("thread %+v", th)
+		}
+		got = append(got, fmt.Sprintf("%d %s %c %.0f", th.Pid, th.Comm, th.State, th.CPUPercent))
+	}
+	if want := []string{"100 app R 0", "101 worker (1) R 100", "102 worker 2 R 0"}; !slices.Equal(got, want) {
+		t.Errorf("threads: %q, want %q", got, want)
+	}
+	if ps[0].Tasks[1].CPUTime != 1400*time.Millisecond {
+		t.Errorf("CPU time %v", ps[0].Tasks[1].CPUTime)
 	}
 }

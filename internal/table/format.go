@@ -255,7 +255,7 @@ func ContainerColsFor(mode Mode) []Col {
 		{Title: "MEM/LIMIT", Width: 13, Prio: 3},
 		{Title: "NET rx/tx", Width: 11, Right: true, Prio: 5},
 		{Title: "DISK r/w", Width: 11, Right: true, Prio: 6},
-		{Title: "PSI", Width: 4, Right: true, Prio: 7},
+		{Title: "PSI", Width: 5, Right: true, Prio: 7},
 		{Title: "PIDS", Width: 7, Right: true, Prio: 4},
 		{Title: "PUB", Width: 3, Right: true, Prio: 4},
 	}
@@ -310,7 +310,7 @@ func limitCell(bars bool, frac float64, limit, flag string) Cell {
 		cell = Cell{{Text: strings.Repeat(" ", barWidth+1) + limit}}
 	default:
 		filled, empty := bar(frac)
-		cell = Cell{{filled, level(frac)}, {empty, Dim}, {" " + limit, Plain}}
+		cell = Cell{{filled, Level(frac)}, {empty, Dim}, {" " + limit, Plain}}
 	}
 	if flag != "" {
 		if len(cell) > 0 {

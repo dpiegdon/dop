@@ -135,6 +135,14 @@ func (t tree) writeProcess(p process) error {
 		"cmdline": procCmdline(p),
 		"io":      procIO(p),
 	}
+	for i, th := range p.threads() {
+		rel := filepath.Join("task", strconv.Itoa(th.Pid))
+		if err := os.MkdirAll(filepath.Join(dir, rel), 0o755); err != nil {
+			return err
+		}
+		th.Args = []string{fmt.Sprintf("%s-%d", p.comm(), i)}
+		files[filepath.Join(rel, "stat")] = procStat(th)
+	}
 	for name, data := range files {
 		if err := writeFile(filepath.Join(dir, name), data); err != nil {
 			return err

@@ -275,3 +275,50 @@ func TestProcColsFit(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildProcsThreads(t *testing.T) {
+	procs := []sample.Process{
+		{Pid: 1, Cmdline: "init", Threads: 1},
+		{Pid: 2, PPid: 1, Cmdline: "server", Threads: 3, Tasks: []sample.Process{
+			{Pid: 2, PPid: 2, Thread: true, Comm: "server", CPUPercent: 1, HasRates: true},
+			{Pid: 7, PPid: 2, Thread: true, Comm: "io", CPUPercent: 9, HasRates: true},
+			{Pid: 8, PPid: 2, Thread: true, Comm: "gc", CPUPercent: 5, HasRates: true},
+		}},
+		{Pid: 3, PPid: 2, Cmdline: "child", Threads: 1},
+	}
+	draw := func(o ProcOptions) string {
+		var out []string
+		for _, r := range BuildProcs(procs, o) {
+			name := r.P.Cmdline
+			if r.P.Thread {
+				name = "{" + r.P.Comm + "}"
+			}
+			out = append(out, r.Prefix+name)
+		}
+		return strings.Join(out, " | ")
+	}
+	for name, tt := range map[string]struct {
+		opts ProcOptions
+		want string
+	}{
+		"off":          {ProcOptions{Sort: ProcPID}, "init | server | child"},
+		"flat by pid":  {ProcOptions{Sort: ProcPID, Threads: true}, "init | server | ├ {server} | ├ {io} | └ {gc} | child"},
+		"flat by cpu":  {ProcOptions{Sort: ProcCPU, Threads: true}, "init | server | ├ {io} | ├ {gc} | └ {server} | child"},
+		"tree":         {ProcOptions{Sort: ProcPID, Threads: true, Tree: true}, "init | └ server |   ├ {server} |   ├ {io} |   ├ {gc} |   └ child"},
+		"thread match": {ProcOptions{Sort: ProcPID, Threads: true, Filter: "gc"}, "server | └ {gc}"},
+		"proc match":   {ProcOptions{Sort: ProcPID, Threads: true, Filter: "serv"}, "server | ├ {server} | ├ {io} | └ {gc}"},
+		"tree match":   {ProcOptions{Sort: ProcPID, Threads: true, Tree: true, Filter: "io"}, "init | └ server |   └ {io}"},
+	} {
+		if got := draw(tt.opts); got != tt.want {
+			t.Errorf("%s:\n got %s\nwant %s", name, got, tt.want)
+		}
+	}
+	rows := BuildProcs(procs, ProcOptions{Sort: ProcPID, Threads: true})
+	if rows[1].Key != "p:2" || rows[2].Key != "t:2" {
+		t.Errorf("keys %q, %q", rows[1].Key, rows[2].Key)
+	}
+	cells := rows[3].Grid()
+	if got := cells[0][0].Text + "|" + cells[4][0].Text + "|" + cells[5][0].Text + "|" + cells[6][0].Text; got != "7|9%||" {
+		t.Errorf("thread cells: %q", got)
+	}
+}

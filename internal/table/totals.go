@@ -145,8 +145,7 @@ func forEachCounter(snap *Snapshot, fn func(scope, key string, cur uint64)) {
 	}
 	if snap.ProcsFor != "" && snap.ProcsOK {
 		scope := "procs:" + snap.ProcsFor
-		for i := range snap.Procs {
-			p := &snap.Procs[i]
+		each := func(p *sample.Process) {
 			k := procKey(p)
 			if p.CPUTimeOK {
 				fn(scope, k+"cpu", uint64(p.CPUTime))
@@ -154,6 +153,13 @@ func forEachCounter(snap *Snapshot, fn func(scope, key string, cur uint64)) {
 			if p.IOOK {
 				fn(scope, k+"read", p.ReadBytes)
 				fn(scope, k+"write", p.WriteBytes)
+			}
+		}
+		for i := range snap.Procs {
+			p := &snap.Procs[i]
+			each(p)
+			for j := range p.Tasks {
+				each(&p.Tasks[j])
 			}
 		}
 	}
@@ -171,7 +177,12 @@ func forEachCounter(snap *Snapshot, fn func(scope, key string, cur uint64)) {
 
 func containerKey(id string) string { return "c:" + id + ":" }
 
-func procKey(p *sample.Process) string { return fmt.Sprintf("p:%d:%d:", p.Pid, p.StartTime) }
+func procKey(p *sample.Process) string {
+	if p.Thread {
+		return fmt.Sprintf("t:%d:%d:", p.Pid, p.StartTime)
+	}
+	return fmt.Sprintf("p:%d:%d:", p.Pid, p.StartTime)
+}
 
 // IfaceKey identifies the counters of a host interface for Totals.Traffic.
 func IfaceKey(name string) string { return "i:" + name + ":" }

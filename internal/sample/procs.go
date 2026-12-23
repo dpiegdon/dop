@@ -17,6 +17,9 @@ const (
 
 	// maxCmdline caps Process.Cmdline, in bytes.
 	maxCmdline = 4096
+
+	// maxTasks caps the threads listed per process.
+	maxTasks = 1024
 )
 
 // processState remembers the processes of the one container that was last
@@ -25,6 +28,7 @@ type processState struct {
 	id    string
 	pid   int                // init process
 	procs map[int]*procState // by PID
+	tasks map[int]*procState // threads by TID, when asked for
 	users userState
 }
 
@@ -77,6 +81,11 @@ func (s *Sampler) Processes(now time.Time, t Target) (procs []Process, ok bool) 
 		return nil, false
 	}
 	procs = s.processesIn(now, dir)
+	if t.Threads {
+		s.tasks(now, procs)
+	} else {
+		s.procs.tasks = nil
+	}
 	users := s.procs.users.lookup(now, s.cfg.ProcRoot, t.Pid)
 	for i := range procs {
 		procs[i].User = users[procs[i].UID]
@@ -121,6 +130,53 @@ func (s *Sampler) processesIn(now time.Time, dir string) []Process {
 	}
 	s.procs.procs = states
 	return out
+}
+
+// tasks fills in the threads of the processes that have several, ordered
+// by thread ID.
+func (s *Sampler) tasks(now time.Time, procs []Process) {
+	states := map[int]*procState{}
+	for i := range procs {
+		p := &procs[i]
+		if p.Threads < 2 {
+			continue
+		}
+		dir := filepath.Join(s.cfg.ProcRoot, strconv.Itoa(p.Pid), "task")
+		entries, _ := os.ReadDir(dir) // sorted by name; partial on error
+		tids := make([]int, 0, len(entries))
+		for _, e := range entries {
+			if n, ok := parseUint([]byte(e.Name())); ok && n > 0 && n <= math.MaxInt32 {
+				tids = append(tids, int(n))
+			}
+		}
+		slices.Sort(tids)
+		tids = tids[:min(len(tids), maxTasks)]
+		for _, tid := range tids {
+			data, err := s.r.read(filepath.Join(dir, strconv.Itoa(tid), "stat"))
+			if err != nil {
+				continue // gone
+			}
+			t := Process{Pid: tid, Thread: true, UID: -1}
+			startTime, ticks, ok := parsePidStat(data, &t)
+			if !ok {
+				continue
+			}
+			t.PPid, t.Threads, t.RSS = p.Pid, 0, 0
+			cur := procCounters{ticks: ticks}
+			st := s.procs.tasks[tid]
+			if st == nil || st.startTime != startTime {
+				st = &procState{startTime: startTime, baseTime: now, base: cur}
+			} else {
+				st.update(now, cur)
+			}
+			states[tid] = st
+			t.HasRates, t.CPUPercent = st.lastHasRates, st.last.cpu
+			t.StartTime = startTime
+			t.CPUTimeOK, t.CPUTime = true, time.Duration(ticks)*(time.Second/userHZ)
+			p.Tasks = append(p.Tasks, t)
+		}
+	}
+	s.procs.tasks = states
 }
 
 // update computes rates from the baseline to cur and makes cur the new

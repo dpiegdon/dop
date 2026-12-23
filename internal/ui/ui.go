@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 
+	"github.com/dpiegdon/dop/internal/batch"
 	"github.com/dpiegdon/dop/internal/docker"
 	"github.com/dpiegdon/dop/internal/table"
 )
@@ -31,6 +32,9 @@ type Deps struct {
 	// SetFocus names the container whose processes snapshots should
 	// carry, or "" for none.
 	SetFocus func(containerID string)
+	// SetThreads says whether the processes should come with their
+	// threads.
+	SetThreads func(on bool)
 	// SetNetworkFocus names the network whose containers' traffic
 	// snapshots should carry, or "" for none.
 	SetNetworkFocus func(networkID string)
@@ -152,7 +156,8 @@ type Model struct {
 	recentIDs  map[string]bool // containers with a recent event
 
 	// totals selects rates or totals in every view.
-	totals table.Totals
+	totals  table.Totals
+	threads bool // the process view lists threads
 
 	pending []tea.Cmd // issued during the current Update
 }
@@ -395,6 +400,12 @@ func (m *Model) titleLine(title string) string {
 	before, after, found := strings.Cut(title, tab)
 	if !found {
 		return title
+	}
+	// The host's usage is coloured like the limit bars.
+	for _, u := range batch.HostUsage(m.snap) {
+		if head, tail, ok := strings.Cut(after, u.Text); ok {
+			after = head + styled(table.Level(u.Frac), u.Text) + tail
+		}
 	}
 	return before + styleActive.Render(tab) + after
 }

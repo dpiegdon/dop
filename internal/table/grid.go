@@ -227,8 +227,8 @@ func bar(frac float64) (filled, empty string) {
 	return strings.Repeat("█", n), strings.Repeat("░", barWidth-n)
 }
 
-// level maps usage as a fraction of a limit to a style.
-func level(frac float64) Style {
+// Level maps usage as a fraction of a limit to a style.
+func Level(frac float64) Style {
 	switch {
 	case frac >= 0.9:
 		return Bad

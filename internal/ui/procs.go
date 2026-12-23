@@ -51,6 +51,7 @@ func (s *procs) refresh(m *Model) {
 	}
 	s.opts.Filter = s.filter.text
 	s.opts.Totals = m.totals
+	s.opts.Threads = m.threads
 	s.rows = table.BuildProcs(m.snap.Procs, s.opts)
 	s.cols = s.scroll.fit(table.ProcColsFor(m.totals.Mode), m.width)
 	keys := make([]string, len(s.rows))
@@ -106,6 +107,11 @@ func (s *procs) key(m *Model, msg tea.KeyMsg) (bool, tea.Cmd) {
 			s.opts.Reverse = !s.opts.Reverse
 		case "t":
 			s.opts.Tree = !s.opts.Tree
+		case "T":
+			m.threads = !m.threads
+			if m.deps.SetThreads != nil {
+				m.deps.SetThreads(m.threads)
+			}
 		default:
 			return false, nil
 		}
@@ -158,6 +164,9 @@ func (s *procs) title(m *Model) string {
 	if s.opts.Tree {
 		t += "   tree"
 	}
+	if m.threads {
+		t += "   threads"
+	}
 	return t + m.totalsNote()
 }
 
@@ -169,7 +178,7 @@ func (s *procs) header(*Model) string {
 }
 
 func (s *procs) help(*Model) string {
-	return s.filter.help("? help  ↑↓ move  <> sort  t tree  / filter  a totals  l logs  i details  q back")
+	return s.filter.help("? help  ↑↓ move  <> sort  t tree  T threads  / filter  a totals  l logs  i details  q back")
 }
 
 func (s *procs) lines(m *Model, height int) []string {

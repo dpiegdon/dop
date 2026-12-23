@@ -143,6 +143,32 @@ func (c *container) processes(boot time.Time) []process {
 }
 
 // procStat formats /proc/PID/stat, 52 fields as in proc_pid_stat(5).
+// maxFakeThreads caps the threads written per process.
+const maxFakeThreads = 16
+
+// threads returns the threads of a process with more than one: the first
+// has the process's ID and half of its CPU time, the others share the rest.
+func (p process) threads() []process {
+	n := min(p.NumThreads, maxFakeThreads)
+	if n < 2 {
+		return nil
+	}
+	out := make([]process, n)
+	for i := range out {
+		t := p
+		t.PPid = p.Pid
+		if i == 0 {
+			t.Utime, t.Stime = p.Utime/2, p.Stime/2
+		} else {
+			t.Pid = 200000 + p.Pid*maxFakeThreads + i
+			t.Utime, t.Stime = p.Utime/2/uint64(n-1), p.Stime/2/uint64(n-1)
+			t.State = "S"
+		}
+		out[i] = t
+	}
+	return out
+}
+
 func procStat(p process) []byte {
 	return fmt.Appendf(nil,
 		"%d (%s) %c %d %d %d 0 -1 4194560 1200 0 3 0 %d %d 0 0 20 0 %d 0 %d %d %d "+

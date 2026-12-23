@@ -240,3 +240,18 @@ func TestProcsSortByReadAndWrite(t *testing.T) {
 	click("READ")
 	check("click on READ", "tini,job,web", "READ↓")
 }
+
+func TestProcsThreadsKey(t *testing.T) {
+	var asked []bool
+	deps := Deps{SetThreads: func(on bool) { asked = append(asked, on) }}
+	m := send(New(table.Options{Flat: true}, deps), tea.WindowSizeMsg{Width: 140, Height: 12}, snapshot(60, 30))
+	m = send(m, key("down"), key("down"), key("down"), key("enter"), key("T"))
+	if !m.threads || len(asked) != 1 || !asked[0] {
+		t.Fatalf("T: on %v, asked %v", m.threads, asked)
+	}
+	wantView(t, m, "   threads", "T threads")
+	m = send(m, key("T"))
+	if m.threads || len(asked) != 2 || asked[1] {
+		t.Errorf("T again: on %v, asked %v", m.threads, asked)
+	}
+}

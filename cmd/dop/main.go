@@ -169,6 +169,7 @@ func run() error {
 	deps := ui.Deps{
 		Version:         version,
 		SetFocus:        collector.SetFocus,
+		SetThreads:      collector.SetThreads,
 		Logs:            client.Logs,
 		SetNetworkFocus: collector.SetNetworkFocus,
 		InspectRaw: func(kind docker.Kind, id string) ([]byte, error) {

@@ -53,6 +53,7 @@ type ProcOptions struct {
 	// names and descending for usage.
 	Reverse bool
 	Tree    bool // place processes below their parents
+	Threads bool // list the threads of a process below it
 	// Filter is a case-insensitive substring of the command, or a PID. In
 	// a tree, the ancestors of matching processes are shown as well.
 	Filter string
@@ -63,7 +64,7 @@ type ProcOptions struct {
 // ProcRow is one line of the process table.
 type ProcRow struct {
 	P      *sample.Process
-	Key    string // identifies the row across snapshots: "p:<pid>"
+	Key    string // identifies the row across snapshots: "p:<pid>", "t:<tid>"
 	Prefix string // tree drawing in front of the command
 	// Mode is what the CPU and I/O cells show; Amounts are their values
 	// in a totals mode.
@@ -74,32 +75,46 @@ type ProcRow struct {
 // BuildProcs returns the rows to display for procs under opts. The rows
 // point into procs.
 func BuildProcs(procs []sample.Process, opts ProcOptions) []ProcRow {
-	sorted := make([]*sample.Process, len(procs))
 	amounts := make(map[*sample.Process]Amounts, len(procs))
-	for i := range procs {
-		sorted[i] = &procs[i]
-		if opts.Totals.Mode != Rates {
-			amounts[sorted[i]] = opts.Totals.Process(sorted[i])
-		}
-	}
-	slices.SortStableFunc(sorted, func(a, b *sample.Process) int {
+	compare := func(a, b *sample.Process) int {
 		c := compareProcs(a, b, opts.Sort, opts.Totals.Mode, amounts)
 		if opts.Reverse {
 			c = -c
 		}
 		return cmp.Or(c, cmp.Compare(a.Pid, b.Pid))
-	})
-
-	var rows []ProcRow
-	if opts.Tree {
-		rows = procTree(sorted, opts.Filter)
-	} else {
+	}
+	order := func(procs []sample.Process) []*sample.Process {
+		sorted := make([]*sample.Process, len(procs))
+		for i := range procs {
+			sorted[i] = &procs[i]
+			if opts.Totals.Mode != Rates {
+				amounts[sorted[i]] = opts.Totals.Process(sorted[i])
+			}
+		}
+		slices.SortStableFunc(sorted, compare)
+		return sorted
+	}
+	sorted := order(procs)
+	// tasks are the threads to show below each process: all if the process
+	// matches the filter, else the matching ones.
+	tasks := map[*sample.Process][]*sample.Process{}
+	if opts.Threads {
 		for _, p := range sorted {
-			if matchesProc(p, opts.Filter) {
-				rows = append(rows, procRow(p, ""))
+			all := matchesProc(p, opts.Filter)
+			for _, t := range order(p.Tasks) {
+				if all || matchesProc(t, opts.Filter) {
+					tasks[p] = append(tasks[p], t)
+				}
 			}
 		}
 	}
+	shown := func(p *sample.Process) bool { return len(tasks[p]) > 0 || matchesProc(p, opts.Filter) }
+
+	parent := map[*sample.Process]*sample.Process{}
+	if opts.Tree {
+		parent = procParents(sorted)
+	}
+	rows := procRows(sorted, parent, tasks, shown)
 	for i := range rows {
 		rows[i].Mode = opts.Totals.Mode
 		rows[i].Amounts = amounts[rows[i].P]
@@ -107,9 +122,9 @@ func BuildProcs(procs []sample.Process, opts ProcOptions) []ProcRow {
 	return rows
 }
 
-// procTree arranges sorted processes below their parents, keeping the given
-// order among siblings.
-func procTree(sorted []*sample.Process, filter string) []ProcRow {
+// procParents returns the parent of each of the processes that has one
+// among them.
+func procParents(sorted []*sample.Process) map[*sample.Process]*sample.Process {
 	byPid := make(map[int]*sample.Process, len(sorted))
 	for _, p := range sorted {
 		byPid[p.Pid] = p
@@ -149,10 +164,17 @@ func procTree(sorted []*sample.Process, filter string) []ProcRow {
 			state[q] = rooted
 		}
 	}
+	return parent
+}
 
+// procRows arranges the shown processes below their parents and the ancestors
+// of those, keeping the given order among siblings, with their tasks first
+// below each.
+func procRows(sorted []*sample.Process, parent map[*sample.Process]*sample.Process,
+	tasks map[*sample.Process][]*sample.Process, shown func(*sample.Process) bool) []ProcRow {
 	keep := make(map[*sample.Process]bool, len(sorted))
 	for _, p := range sorted {
-		if matchesProc(p, filter) {
+		if shown(p) {
 			for a := p; a != nil && !keep[a]; a = parent[a] {
 				keep[a] = true
 			}
@@ -169,16 +191,19 @@ func procTree(sorted []*sample.Process, filter string) []ProcRow {
 	var rows []ProcRow
 	var below func(p *sample.Process, indent string, depth int)
 	below = func(p *sample.Process, indent string, depth int) {
-		for i, c := range children[p] {
+		items := append(slices.Clone(tasks[p]), children[p]...)
+		for i, c := range items {
 			branch, next := "├ ", "│ "
-			if i == len(children[p])-1 {
+			if i == len(items)-1 {
 				branch, next = "└ ", "  "
 			}
 			if depth >= maxTreeDepth { // deeper levels are drawn at this one
 				branch, next = "", ""
 			}
 			rows = append(rows, procRow(c, indent+branch))
-			below(c, indent+next, depth+1)
+			if !c.Thread {
+				below(c, indent+next, depth+1)
+			}
 		}
 	}
 	for _, p := range children[nil] {
@@ -192,7 +217,11 @@ func procTree(sorted []*sample.Process, filter string) []ProcRow {
 const maxTreeDepth = 32
 
 func procRow(p *sample.Process, prefix string) ProcRow {
-	return ProcRow{P: p, Key: fmt.Sprintf("p:%d", p.Pid), Prefix: prefix}
+	kind := "p"
+	if p.Thread {
+		kind = "t"
+	}
+	return ProcRow{P: p, Key: fmt.Sprintf("%s:%d", kind, p.Pid), Prefix: prefix}
 }
 
 // procCommand returns the command line, or the short name of a process that
@@ -291,7 +320,12 @@ func (r *ProcRow) Grid() []Cell {
 		}
 	}
 	command := Span{Text: Clean(p.Cmdline)}
-	if p.Cmdline == "" {
+	rss, threads := Bytes(float64(p.RSS)), strconv.Itoa(p.Threads)
+	switch {
+	case p.Thread: // shares its memory with the process
+		command = Span{"{" + Clean(p.Comm) + "}", Dim}
+		rss, threads = "", ""
+	case p.Cmdline == "":
 		command = Span{"[" + Clean(p.Comm) + "]", Dim}
 	}
 	cell := Cell{command}
@@ -306,8 +340,8 @@ func (r *ProcRow) Grid() []Cell {
 		Text(user),
 		Styled(Clean(string(rune(p.State))), procStateStyle(p.State)),
 		Text(cpu),
-		Text(Bytes(float64(p.RSS))),
-		Text(strconv.Itoa(p.Threads)),
+		Text(rss),
+		Text(threads),
 		unknownDim(read),
 		unknownDim(write),
 		cell,

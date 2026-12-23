@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -379,5 +380,30 @@ func TestSortByPressureColumn(t *testing.T) {
 	s := m.top().(*containers)
 	if !s.sortBy("PSI") || s.opts.Sort != table.SortPSI || s.arrow() != "↓" {
 		t.Errorf("sorted by %s%s", s.opts.Sort, s.arrow())
+	}
+}
+
+func TestTitleHostUsageColours(t *testing.T) {
+	for _, tt := range []struct {
+		cpu  float64 // percent of 8 cores
+		used uint64  // GiB of 16
+		want [2]table.Style
+	}{
+		{150, 4, [2]table.Style{table.Good, table.Good}},
+		{600, 12, [2]table.Style{table.Warn, table.Warn}},
+		{760, 15, [2]table.Style{table.Bad, table.Bad}},
+	} {
+		snap := snapshot(60, 30)
+		snap.Host.CPUPercent, snap.Host.MemUsed = tt.cpu, tt.used<<30
+		m := send(New(table.Options{}, Deps{}), tea.WindowSizeMsg{Width: 140, Height: 12}, snap)
+		title := strings.SplitN(m.View(), "\n", 2)[0]
+		cpu := fmt.Sprintf("%.1f of 8 cores", tt.cpu/100)
+		mem := fmt.Sprintf("%.0fG/16G", float64(tt.used))
+		if tt.used < 10 {
+			mem = fmt.Sprintf("%.1fG/16G", float64(tt.used))
+		}
+		if !strings.Contains(title, styled(tt.want[0], cpu)) || !strings.Contains(title, styled(tt.want[1], mem)) {
+			t.Errorf("cpu %v, mem %v: title %q", tt.cpu, tt.used, title)
+		}
 	}
 }

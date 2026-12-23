@@ -114,6 +114,7 @@ With mouse support on, most terminals select text only with `shift` held.
 | containers | `o` | running containers only |
 | containers | `c` | clear the `!` marker of the row at the cursor; of all rows when the cursor is hidden |
 | processes | `t` | process tree or flat list |
+| processes | `T` | threads below their process, on or off |
 | networks, volumes, images | `enter` | details of the row; on a group row: fold |
 | volumes, images | `u` | unused only: those no container uses |
 | details | `enter`, `→` | follow the link at the cursor (lines marked `→`) |
@@ -156,8 +157,9 @@ mark hidden columns on that side. The process and resource tables scroll the sam
 | PIDS | tasks, with the limit if one is set |
 | PUB | host ports reachable from other hosts: published, not on loopback only. Groups: the sum |
 
-Limit bars are green, yellow from 70 % and red from 90 %. Limit columns are
-empty when no limit is set.
+Limit bars are green, yellow from 70 % and red from 90 %, as is the host's
+CPU and memory usage in the title. Limit columns are empty when no limit is
+set.
 
 ## Markers
 
@@ -218,6 +220,12 @@ Processes in the container's cgroup, including nested cgroups.
 | COMMAND | command line; `[name]` for kernel threads and zombies |
 
 Sort columns: `cpu` (default), `mem`, `pid`, `read`, `write`, `name`.
+
+`T` lists the threads of each process with more than one below it, as
+`{name}` with their thread ID in PID, state and CPU; sorted like the
+processes, in the tree before the child processes. A filter that matches a
+process keeps all its threads, else the matching threads with their
+process. At most 1024 threads per process are listed. Source `cgroup` only.
 
 ## Networks, volumes, images
 

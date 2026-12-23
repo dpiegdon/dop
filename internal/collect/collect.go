@@ -42,6 +42,7 @@ type Collector struct {
 	mu       sync.Mutex // guards the fields below
 	focus    string     // container ID
 	netFocus string     // network ID
+	threads  bool       // list threads with the processes
 }
 
 // New returns a Collector for the containers in store and the metrics of source.
@@ -54,6 +55,15 @@ func New(store *docker.Store, source Source) *Collector {
 func (c *Collector) SetFocus(id string) {
 	c.mu.Lock()
 	c.focus = id
+	c.mu.Unlock()
+	c.requestSnapshot()
+}
+
+// SetThreads says whether process lists include threads, and triggers a
+// snapshot.
+func (c *Collector) SetThreads(on bool) {
+	c.mu.Lock()
+	c.threads = on
 	c.mu.Unlock()
 	c.requestSnapshot()
 }
@@ -83,7 +93,7 @@ func target(ct *docker.Container) sample.Target {
 // Snapshot samples all running containers now.
 func (c *Collector) Snapshot(now time.Time) table.Snapshot {
 	c.mu.Lock()
-	focus, netFocus := c.focus, c.netFocus
+	focus, netFocus, threads := c.focus, c.netFocus, c.threads
 	c.mu.Unlock()
 
 	containers := c.store.Containers()
@@ -104,7 +114,9 @@ func (c *Collector) Snapshot(now time.Time) table.Snapshot {
 	}
 	if focused != nil {
 		snap.ProcsFor = focus
-		snap.Procs, snap.ProcsOK = c.source.Processes(now, target(focused))
+		t := target(focused)
+		t.Threads = threads
+		snap.Procs, snap.ProcsOK = c.source.Processes(now, t)
 	}
 	c.extend(&snap, now)
 	c.endpointRates(&snap, now, netFocus)

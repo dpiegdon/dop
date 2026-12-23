@@ -19,18 +19,20 @@ import (
 )
 
 const (
-	logTail         = 200      // lines requested from before the screen was opened
-	logTailMin      = 20       // the least of them per container of a group
-	logCapacity     = 5000     // lines kept
-	logBatch        = 500      // lines per message
-	logFullCapacity = 200000   // logCapacity for the log since the start
-	logFullBatch    = 5000     // logBatch for the log since the start
-	logNameWidth    = 24       // widest container name in front of lines
-	logMaxBytes     = 64 << 20 // text kept, whatever the number of lines
+	logTail         = 200    // lines requested from before the screen was opened
+	logTailMin      = 20     // the least of them per container of a group
+	logCapacity     = 5000   // lines kept
+	logBatch        = 500    // lines per message
+	logFullCapacity = 200000 // logCapacity for the log since the start
+	logFullBatch    = 5000   // logBatch for the log since the start
+	logNameWidth    = 24     // widest container name in front of lines
 )
 
 // logs shows the end of the logs of one or several containers, or all since
 // their last start, and follows them.
+// logMaxBytes is how much text is kept, whatever the number of lines.
+var logMaxBytes = 64 << 20
+
 type logs struct {
 	// group is the key of the table group whose containers are followed,
 	// "" for a single container.

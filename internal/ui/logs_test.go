@@ -336,10 +336,14 @@ func TestLogsBufferCap(t *testing.T) {
 func TestLogsByteBudget(t *testing.T) {
 	r := newLogRun(t, 140, 5)
 	r.open()
-	long := strings.Repeat("x", 1<<20)
+	defer func(n int) { logMaxBytes = n }(logMaxBytes)
+	logMaxBytes = 1 << 20
+	long := strings.Repeat("x", 1<<14)
+	var lines []docker.LogLine
 	for i := range 70 {
-		r.emit(docker.LogLine{Text: long}, docker.LogLine{Text: fmt.Sprintf("short %02d", i)})
+		lines = append(lines, docker.LogLine{Text: long}, docker.LogLine{Text: fmt.Sprintf("short %02d", i)})
 	}
+	r.emit(lines...)
 	s := r.logs()
 	if s.bytes > logMaxBytes || len(s.buf) >= 140 || len(s.buf) < 100 {
 		t.Errorf("%d lines, %d bytes kept", len(s.buf), s.bytes)

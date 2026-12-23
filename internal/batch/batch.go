@@ -21,12 +21,31 @@ func Summary(snap table.Snapshot) string {
 		}
 	}
 	counts := fmt.Sprintf("%d containers (%d running)", len(snap.Entries), running)
-	if snap.Fallback {
+	if HostUsage(snap) == nil {
 		// The stats API does not report host usage, only its size.
 		return fmt.Sprintf("%s   %d cores   %s RAM", counts, snap.Host.CPUs, table.Bytes(float64(snap.Host.MemTotal)))
 	}
-	return fmt.Sprintf("%s   CPU %.1f of %d cores   MEM %s/%s", counts, snap.Host.CPUPercent/100, snap.Host.CPUs,
-		table.Bytes(float64(snap.Host.MemUsed)), table.Bytes(float64(snap.Host.MemTotal)))
+	u := HostUsage(snap)
+	return fmt.Sprintf("%s   CPU %s   MEM %s", counts, u[0].Text, u[1].Text)
+}
+
+// Usage is a part of Summary with the fraction in use.
+type Usage struct {
+	Text string
+	Frac float64
+}
+
+// HostUsage returns the host's CPU and memory usage as Summary words them,
+// nil when they are not known.
+func HostUsage(snap table.Snapshot) []Usage {
+	h := snap.Host
+	if snap.Fallback || h.CPUs == 0 || h.MemTotal == 0 {
+		return nil
+	}
+	return []Usage{
+		{fmt.Sprintf("%.1f of %d cores", h.CPUPercent/100, h.CPUs), h.CPUPercent / 100 / float64(h.CPUs)},
+		{table.Bytes(float64(h.MemUsed)) + "/" + table.Bytes(float64(h.MemTotal)), float64(h.MemUsed) / float64(h.MemTotal)},
+	}
 }
 
 // Write prints one snapshot as a table of containers.
