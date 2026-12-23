@@ -1,0 +1,14 @@
+{
+  "body": "User request: the process view's title shows the container's limits with CPU, memory and tasks, coloured like the limit bars. 'limited (not root)' is green; as root a yellow '(root)' is shown. The process view starts in tree mode.",
+  "created_at": "2026-12-23T22:18:53+00:00",
+  "id": "T-46",
+  "labels": [
+    "feature",
+    "ux",
+    "agent",
+    "ready"
+  ],
+  "priority": 3,
+  "title": "Process view title: limits and colours; root note; tree by default",
+  "updated_at": "2026-12-23T22:18:53+00:00"
+}
