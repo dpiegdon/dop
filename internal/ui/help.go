@@ -50,7 +50,7 @@ var helpText = []string{
 	"Processes",
 	"< >, , .\tprevious, next sort column",
 	"r\treverse the sort order",
-	"t\tprocess tree or flat list",
+	"t\tprocess tree (default) or flat list",
 	"T\tthreads below their process, on or off",
 	"l\tfollow the container's log",
 	"",

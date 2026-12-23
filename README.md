@@ -105,7 +105,7 @@ With mouse support on, most terminals select text only with `shift` held.
 | containers | `t`, `f` | project tree or flat list |
 | containers | `o` | running containers only |
 | containers | `c` | clear the `!` marker of the row at the cursor; of all rows when the cursor is hidden |
-| processes | `t` | process tree or flat list |
+| processes | `t` | process tree (default) or flat list |
 | processes | `T` | threads below their process, on or off |
 | networks, volumes, images | `enter` | details of the row; on a group row: fold |
 | volumes, images | `u` | unused only: those no container uses |
@@ -198,7 +198,9 @@ totals.
 
 ## Processes
 
-Processes in the container's cgroup, including nested cgroups.
+Processes in the container's cgroup, including nested cgroups, as a tree.
+The title shows the container's CPU, memory and tasks (`PIDS`) with their
+limits, coloured like the limit bars.
 
 | Column | Content |
 |---|---|

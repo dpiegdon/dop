@@ -362,7 +362,11 @@ func (m *Model) bodyHeight() int {
 func (m Model) View() string {
 	top := m.top()
 	var b strings.Builder
-	b.WriteString(m.titleLine(top.title(&m)))
+	var marks []titleMark
+	if k, ok := top.(marked); ok {
+		marks = k.marks(&m)
+	}
+	b.WriteString(m.titleLine(top.title(&m), marks))
 	b.WriteByte('\n')
 	if m.snap.Err != nil {
 		b.WriteString(styled(table.Bad, m.fit(table.Clean(fmt.Sprintf("docker: %v (retrying)", m.snap.Err)))))
@@ -398,30 +402,54 @@ func (m Model) View() string {
 }
 
 // titleLine renders a screen's title, setting the current view's tab apart.
-func (m *Model) titleLine(title string) string {
+func (m *Model) titleLine(title string, marks []titleMark) string {
 	title = m.fit(title)
+	tabs := ""
 	for _, short := range []bool{false, true} {
-		before, after, found := strings.Cut(title, m.tabs(short))
-		if !found {
-			continue
-		}
-		// The host's usage is coloured like the limit bars.
-		for _, u := range batch.HostUsage(m.snap) {
-			if head, tail, ok := strings.Cut(after, u.Text); ok {
-				after = head + styled(table.Level(u.Frac), u.Text) + tail
+		if t := m.tabs(short); strings.Contains(title, t) {
+			parts := m.tabParts(short)
+			for v := range parts {
+				if view(v) == m.current {
+					parts[v] = styleActive.Render(parts[v])
+				} else {
+					parts[v] = styleTab.Render(parts[v])
+				}
 			}
+			title, tabs = strings.Replace(title, t, tabMark, 1), strings.Join(parts, styleTab.Render(" "))
+			break
 		}
-		parts := m.tabParts(short)
-		for v := range parts {
-			if view(v) == m.current {
-				parts[v] = styleActive.Render(parts[v])
-			} else {
-				parts[v] = styleTab.Render(parts[v])
-			}
-		}
-		return before + strings.Join(parts, styleTab.Render(" ")) + after
 	}
-	return title
+	// The marks follow names, which could contain their text.
+	for _, k := range append(m.marks(), marks...) {
+		if i := strings.LastIndex(title, k.text); k.text != "" && i >= 0 {
+			title = title[:i] + styled(k.style, k.text) + title[i+len(k.text):]
+		}
+	}
+	return strings.Replace(title, tabMark, tabs, 1)
+}
+
+// tabMark stands for the tabs while the rest of a title is styled.
+const tabMark = "\x00"
+
+// titleMark is a part of a title to set apart.
+type titleMark struct {
+	text  string
+	style table.Style
+}
+
+// marked is implemented by screens with marks of their own in the title.
+type marked interface {
+	marks(m *Model) []titleMark
+}
+
+// marks are the parts to set apart in any title: the host's usage,
+// coloured like the limit bars.
+func (m *Model) marks() []titleMark {
+	var out []titleMark
+	for _, u := range batch.HostUsage(m.snap) {
+		out = append(out, titleMark{u.Text, table.Level(u.Frac)})
+	}
+	return out
 }
 
 // tabName names a top-level list as it appears in titles. The current one is

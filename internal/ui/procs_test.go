@@ -78,7 +78,7 @@ func TestProcsView(t *testing.T) {
 	m, _ := openProcs(t, 140)
 	m = send(m, procSnapshot(30, 10))
 	wantView(t, m,
-		"dop  solo  processes   3 processes   CPU 1%   MEM 100M   sort: cpu↓",
+		"dop  solo  processes   3 processes   CPU 1% of 2 cores   MEM 100M   sort: cpu↓",
 		"PID", "COMMAND", "101", "30%", "50M", "web serve", "job queue", "tini -- run", "q back")
 	if lines := strings.Count(m.View(), "\n") + 1; lines != 12 {
 		t.Errorf("view has %d lines, want the full 12-line screen", lines)
@@ -113,7 +113,7 @@ func TestProcsNotices(t *testing.T) {
 		if strings.Contains(view, "web serve") || strings.Contains(view, "3 processes") {
 			t.Errorf("%s: view still shows processes:\n%s", tt.want, view)
 		}
-		if m = send(m, procSnapshot(30, 10)); procNames(m) != "web,job,tini" {
+		if m = send(m, procSnapshot(30, 10)); procNames(m) != "tini,└ web,  └ job" {
 			t.Errorf("%s: rows did not come back: %s", tt.want, procNames(m))
 		}
 	}
@@ -123,14 +123,15 @@ func TestProcsKeys(t *testing.T) {
 	m, _ := openProcs(t, 140)
 	m = send(m, procSnapshot(10, 30))
 	for _, step := range []struct{ keys, rows, title string }{
-		{"", "job,web,tini", "sort: cpu↓"},
-		{"r", "tini,web,job", "sort: cpu↑"},
-		{"r>", "web,job,tini", "sort: mem↓"},
-		{".", "tini,web,job", "sort: pid↑"},
-		{"r", "job,web,tini", "sort: pid↓"},
-		{"r<,,", "job,tini,web", "sort: name↑"},
-		{"t", "tini,└ web,  └ job", "sort: name↑   tree"},
-		{"/WEB", "tini,└ web", "tree"},
+		{"", "tini,└ web,  └ job", "sort: cpu↓"}, // the tree is the default
+		{"t", "job,web,tini", "sort: cpu↓   flat"},
+		{"r", "tini,web,job", "sort: cpu↑   flat"},
+		{"r>", "web,job,tini", "sort: mem↓   flat"},
+		{".", "tini,web,job", "sort: pid↑   flat"},
+		{"r", "job,web,tini", "sort: pid↓   flat"},
+		{"r<,,", "job,tini,web", "sort: name↑   flat"},
+		{"t", "tini,└ web,  └ job", "sort: name↑"},
+		{"/WEB", "tini,└ web", "sort: name↑"},
 	} {
 		if step.keys != "" {
 			m = send(m, key(step.keys))
@@ -170,8 +171,8 @@ func TestProcsInspect(t *testing.T) {
 
 func TestProcsCursorFollowsProcess(t *testing.T) {
 	m, _ := openProcs(t, 140)
-	m = send(m, procSnapshot(30, 10), key("down"), key("down")) // onto job
-	m = send(m, procSnapshot(10, 30))                           // job overtakes web
+	m = send(m, key("t"), procSnapshot(30, 10), key("down"), key("down")) // flat; onto job
+	m = send(m, procSnapshot(10, 30))                                     // job overtakes web
 	if s := ps(m); s.list.cursor != 0 || s.list.key != "p:102" {
 		t.Errorf("cursor at %d on %s, want 0 on p:102", s.list.cursor, s.list.key)
 	}
@@ -213,7 +214,7 @@ func TestProcsSortByReadAndWrite(t *testing.T) {
 		p.ReadBytes, p.WriteBytes = uint64(100-io.read), uint64(100-io.write)
 	}
 	m, _ := openProcs(t, 140)
-	m = send(m, snap, key(">"), key(">"), key(">"))
+	m = send(m, key("t"), snap, key(">"), key(">"), key(">")) // flat
 	check := func(when, rows, header string) {
 		t.Helper()
 		if _, h := titleAndHeader(m); procNames(m) != rows || !strings.Contains(h, header) {
@@ -253,5 +254,37 @@ func TestProcsThreadsKey(t *testing.T) {
 	m = send(m, key("T"))
 	if m.threads || len(asked) != 2 || asked[1] {
 		t.Errorf("T again: on %v, asked %v", m.threads, asked)
+	}
+}
+
+func TestProcsTitleLimits(t *testing.T) {
+	title := func(mut func(m *sample.Metrics)) string {
+		m, _ := openProcs(t, 160)
+		snap := procSnapshot(30, 10)
+		for i := range snap.Entries {
+			if snap.Entries[i].C.ID == "solo" {
+				mut(&snap.Entries[i].M)
+			}
+		}
+		return strings.SplitN(send(m, snap).View(), "\n", 2)[0]
+	}
+	got := title(func(m *sample.Metrics) {
+		m.CPUPercent, m.CPULimit = 150, 2
+		m.MemUsage, m.MemLimit = 950<<20, 1<<30
+		m.Pids, m.PidsLimit = 10, 100
+	})
+	for _, want := range []string{
+		"CPU " + styled(table.Warn, "150% of 2 cores"),
+		"MEM " + styled(table.Bad, "950M/1.0G"),
+		"PIDS " + styled(table.Good, "10/100"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("title lacks %q:\n%q", want, got)
+		}
+	}
+	// Without limits: plain values, no PIDS.
+	got = title(func(m *sample.Metrics) { m.CPULimit, m.MemLimit, m.PidsLimit = 0, 0, 0 })
+	if plain := stripANSI(got); !strings.Contains(got, "   CPU 1%   MEM 100M   sort") || strings.Contains(plain, "PIDS") {
+		t.Errorf("title without limits: %q", got)
 	}
 }

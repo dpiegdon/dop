@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -28,7 +29,7 @@ type procs struct {
 }
 
 func newProcs(containerID string) screen {
-	return &procs{id: containerID, name: table.ShortID(containerID)}
+	return &procs{id: containerID, name: table.ShortID(containerID), opts: table.ProcOptions{Tree: true}}
 }
 
 func (s *procs) refresh(m *Model) {
@@ -154,20 +155,62 @@ func (s *procs) title(m *Model) string {
 	if s.notice == "" {
 		t += fmt.Sprintf("   %d processes", len(m.snap.Procs))
 	}
-	if s.entry != nil && s.entry.M.OK {
-		if s.entry.M.HasRates {
-			t += fmt.Sprintf("   CPU %.0f%%", s.entry.M.CPUPercent)
-		}
-		t += "   MEM " + table.Bytes(float64(s.entry.M.MemUsage))
+	for _, u := range s.usage() {
+		t += "   " + u.label + " " + u.text
 	}
 	t += fmt.Sprintf("   sort: %s%s", s.opts.Sort, s.arrow()) + m.limited()
-	if s.opts.Tree {
-		t += "   tree"
+	if !s.opts.Tree {
+		t += "   flat"
 	}
 	if m.threads {
 		t += "   threads"
 	}
 	return t + m.totalsNote()
+}
+
+// usageNote is a usage of the container for the title; frac is the share
+// of its limit, negative without one.
+type usageNote struct {
+	label, text string
+	frac        float64
+}
+
+// usage returns the container's CPU, memory and tasks with their limits.
+func (s *procs) usage() []usageNote {
+	if s.entry == nil || !s.entry.M.OK {
+		return nil
+	}
+	m := &s.entry.M
+	var out []usageNote
+	if m.HasRates {
+		u := usageNote{"CPU", fmt.Sprintf("%.0f%%", m.CPUPercent), -1}
+		if m.CPULimit > 0 {
+			u.text += fmt.Sprintf(" of %s cores", strconv.FormatFloat(m.CPULimit, 'g', 3, 64))
+			u.frac = m.CPUPercent / 100 / m.CPULimit
+		}
+		out = append(out, u)
+	}
+	mem := usageNote{"MEM", table.Bytes(float64(m.MemUsage)), -1}
+	if m.MemLimit > 0 {
+		mem.text += "/" + table.Bytes(float64(m.MemLimit))
+		mem.frac = float64(m.MemUsage) / float64(m.MemLimit)
+	}
+	out = append(out, mem)
+	if m.PidsLimit > 0 {
+		out = append(out, usageNote{"PIDS", fmt.Sprintf("%d/%d", m.Pids, m.PidsLimit), float64(m.Pids) / float64(m.PidsLimit)})
+	}
+	return out
+}
+
+// marks colours the usages that have a limit, like the limit bars.
+func (s *procs) marks(*Model) []titleMark {
+	var out []titleMark
+	for _, u := range s.usage() {
+		if u.frac >= 0 {
+			out = append(out, titleMark{u.text, table.Level(u.frac)})
+		}
+	}
+	return out
 }
 
 func (s *procs) header(*Model) string {
