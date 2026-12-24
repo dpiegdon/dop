@@ -12,7 +12,7 @@ import (
 // ProcSort selects the column processes are ordered by.
 type ProcSort int
 
-// Process sort keys, in the order the UI cycles through them.
+// Process sort keys. ProcCPU is the default.
 const (
 	ProcCPU ProcSort = iota
 	ProcMem
@@ -40,11 +40,20 @@ func (k ProcSort) Title(mode Mode) string {
 	return [...]string{"CPU%", "RSS", "PID", "READ/s", "WRITE/s", "COMMAND"}[k]
 }
 
-// Next returns the key after k, wrapping around.
-func (k ProcSort) Next() ProcSort { return (k + 1) % numProcSorts }
+// procSortOrder is the order the UI cycles through the keys: that of their
+// columns.
+var procSortOrder = [numProcSorts]ProcSort{ProcPID, ProcCPU, ProcMem, ProcRead, ProcWrite, ProcName}
 
-// Prev returns the key before k, wrapping around.
-func (k ProcSort) Prev() ProcSort { return (k + numProcSorts - 1) % numProcSorts }
+// Next returns the key after k in column order, wrapping around.
+func (k ProcSort) Next() ProcSort { return k.step(1) }
+
+// Prev returns the key before k in column order, wrapping around.
+func (k ProcSort) Prev() ProcSort { return k.step(len(procSortOrder) - 1) }
+
+func (k ProcSort) step(n int) ProcSort {
+	i := slices.Index(procSortOrder[:], k)
+	return procSortOrder[(i+n)%len(procSortOrder)]
+}
 
 // ProcOptions control how process rows are built.
 type ProcOptions struct {

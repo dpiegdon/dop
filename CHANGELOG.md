@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Process view: `<` `>` move through the sort keys in column order (T-47).
+
 ## 0.8.0 (2026-12-23)
 
 - Title: the views form a bar, the current one cyan.

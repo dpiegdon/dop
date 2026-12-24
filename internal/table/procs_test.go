@@ -2,6 +2,7 @@ package table
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,8 +39,49 @@ func TestProcSortCycle(t *testing.T) {
 		}
 		k = k.Next()
 	}
-	if got := strings.Join(names, " "); got != "cpu mem pid read write name" || k != ProcCPU {
+	if got := strings.Join(names, " "); got != "cpu mem read write name pid" || k != ProcCPU {
 		t.Errorf("cycle %q ending at %s", got, k)
+	}
+}
+
+// The sort keys of every table cycle in the order of its columns.
+func TestSortKeysFollowColumns(t *testing.T) {
+	check := func(table string, cols []Col, titles []string) {
+		t.Helper()
+		last := -1
+		for _, title := range titles {
+			i := slices.IndexFunc(cols, func(c Col) bool { return c.Title == title })
+			if i <= last {
+				t.Errorf("%s: key of column %s comes after the key of column %d", table, title, last)
+			}
+			last = i
+		}
+	}
+	var titles []string
+	for k := ProcPID; len(titles) < int(numProcSorts); k = k.Next() {
+		titles = append(titles, k.Title(Rates))
+	}
+	check("processes", ProcCols(), titles)
+
+	titles = nil
+	for k := SortName; len(titles) < int(numSortKeys); k = k.Next() {
+		titles = append(titles, k.Title(Rates))
+	}
+	check("containers", ContainerCols(), titles)
+
+	for name, tt := range map[string]struct {
+		keys []ResourceKey
+		cols []Col
+	}{
+		"networks": {NetworkKeys(), NetworkCols()},
+		"volumes":  {VolumeKeys(), VolumeCols()},
+		"images":   {ImageKeys(), ImageCols()},
+	} {
+		titles = nil
+		for _, k := range tt.keys {
+			titles = append(titles, k.Title)
+		}
+		check(name, tt.cols, titles)
 	}
 }
 

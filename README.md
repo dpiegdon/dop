@@ -213,7 +213,8 @@ limits, coloured like the limit bars.
 | READ/s, WRITE/s | storage I/O; `READ`, `WRITE` in the totals modes: bytes |
 | COMMAND | command line; `[name]` for kernel threads and zombies |
 
-Sort columns: `cpu` (default), `mem`, `pid`, `read`, `write`, `name`.
+Sort columns, in column order: `pid`, `cpu` (default), `mem`, `read`,
+`write`, `name`.
 
 `T` lists the threads of each process with more than one below it, as
 `{name}` with their thread ID in PID, state and CPU; sorted like the

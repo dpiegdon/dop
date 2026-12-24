@@ -127,9 +127,9 @@ func TestProcsKeys(t *testing.T) {
 		{"t", "job,web,tini", "sort: cpu↓   flat"},
 		{"r", "tini,web,job", "sort: cpu↑   flat"},
 		{"r>", "web,job,tini", "sort: mem↓   flat"},
-		{".", "tini,web,job", "sort: pid↑   flat"},
+		{",<", "tini,web,job", "sort: pid↑   flat"},
 		{"r", "job,web,tini", "sort: pid↓   flat"},
-		{"r<,,", "job,tini,web", "sort: name↑   flat"},
+		{"r<", "job,tini,web", "sort: name↑   flat"},
 		{"t", "tini,└ web,  └ job", "sort: name↑"},
 		{"/WEB", "tini,└ web", "sort: name↑"},
 	} {
@@ -214,16 +214,16 @@ func TestProcsSortByReadAndWrite(t *testing.T) {
 		p.ReadBytes, p.WriteBytes = uint64(100-io.read), uint64(100-io.write)
 	}
 	m, _ := openProcs(t, 140)
-	m = send(m, key("t"), snap, key(">"), key(">"), key(">")) // flat
+	m = send(m, key("t"), snap, key(">"), key(">")) // flat; cpu, mem, read
 	check := func(when, rows, header string) {
 		t.Helper()
 		if _, h := titleAndHeader(m); procNames(m) != rows || !strings.Contains(h, header) {
 			t.Errorf("%s: rows %q, want %q; header %q, want %q", when, procNames(m), rows, h, header)
 		}
 	}
-	check("cpu>>>", "web,job,tini", "READ/s↓")
+	check("cpu>>", "web,job,tini", "READ/s↓")
 	m = send(m, key(">"))
-	check("cpu>>>>", "job,tini,web", "WRITE/s↓")
+	check("cpu>>>", "job,tini,web", "WRITE/s↓")
 	m = send(m, key("<"))
 	check("back", "web,job,tini", "READ/s↓")
 
