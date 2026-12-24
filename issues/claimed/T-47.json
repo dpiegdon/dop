@@ -7,6 +7,7 @@
     "agent",
     "ready"
   ],
+  "owner": "claude",
   "priority": 3,
   "title": "Sort keys cycle in column order",
   "updated_at": "2026-12-24T16:17:19+00:00"
